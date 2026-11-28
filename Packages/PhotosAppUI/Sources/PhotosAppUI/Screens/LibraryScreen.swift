@@ -83,7 +83,12 @@ private struct LibraryTimelineView: View {
             if selecting { cancelRequest() } else { loadIfNeeded() }
         }
         .onChange(of: ui.section) { _, section in
-            if section == .library { loadIfNeeded() } else { cancelRequest() }
+            if section == .library {
+                loadIfNeeded()
+                ui.scrollToBottomRequested = true
+            } else {
+                cancelRequest()
+            }
         }
         .onChange(of: ui.timeScale) { _, scale in
             // A successful jump opens All from Years/Months; keep its pending layout command.
@@ -452,6 +457,12 @@ struct PhotoGridView: UIViewControllerRepresentable {
                 guard ui.scrollTarget == target else { return }
                 controller.scroll(to: target)
                 ui.scrollTarget = nil
+            }
+        }
+        if isPrimary, ui.scrollToBottomRequested {
+            DispatchQueue.main.async {
+                controller.scrollToBottom()
+                ui.scrollToBottomRequested = false
             }
         }
     }
