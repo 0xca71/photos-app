@@ -77,6 +77,8 @@ final class ViewerPageCell: UICollectionViewCell {
     var onVideoChange: (() -> Void)?
     /// Single tap (after double-tap has had its chance): the viewer toggles its bars.
     var onSingleTap: (() -> Void)?
+    /// Reports whether this page is zoomed, so the viewer can expose quick crop.
+    var onZoomChanged: ((Bool) -> Void)?
     /// Half the gap between pages; the photo is inset so neighbouring pages don't touch.
     var horizontalInset: CGFloat = 0 {
         didSet { if horizontalInset != oldValue { setNeedsLayout() } }
@@ -109,6 +111,7 @@ final class ViewerPageCell: UICollectionViewCell {
         contentView.addSubview(originalSpinner)
 
         zoomView.onNeedsSharperImage = { [weak self] in self?.loadOriginal() }
+        zoomView.onZoomChanged = { [weak self] isZoomed in self?.onZoomChanged?(isZoomed) }
         subjectLift.attach(to: zoomView.imageView)
         zoomView.imageView.isAccessibilityElement = true
         zoomView.imageView.accessibilityTraits = .image
@@ -138,6 +141,7 @@ final class ViewerPageCell: UICollectionViewCell {
         quality = .none
         previewImage = nil
         originalSpinner.stopAnimating()
+        onZoomChanged = nil
     }
 
     private func cancelLoads() {

@@ -58,6 +58,18 @@ public protocol CloudConnection: Sendable {
     func ensureAssetAddress(assetID: String) async throws -> String?
     /// Groups versions of one photo (an edited re-upload with its original).
     func stack(assetIDs: [String]) async throws
+    /// Saves a client-rendered still image while preserving the submitted file bytes.
+    func saveRenderedEdit(
+        fileURL: URL,
+        fileName: String,
+        assetID: String,
+        mode: CloudEditSaveMode,
+        expectedVersion: Date,
+        idempotencyKey: String
+    ) async throws -> CloudEditSaveOperation
+    /// The server record version used by the optimistic edit-save check.
+    func assetVersion(assetID: String) async throws -> Date
+    func renderedEditOperation(assetID: String, operationID: String) async throws -> CloudEditSaveOperation
 
     // MARK: Albums, memories, search, sharing
 
@@ -121,6 +133,27 @@ public protocol CloudConnection: Sendable {
     func smartSearch(_ text: String, limit: Int) async throws -> [CloudAsset]
     /// How many days deleted items stay in Recently Deleted.
     func trashRetentionDays() async throws -> Int
+}
+
+public extension CloudConnection {
+    func saveRenderedEdit(
+        fileURL: URL,
+        fileName: String,
+        assetID: String,
+        mode: CloudEditSaveMode,
+        expectedVersion: Date,
+        idempotencyKey: String
+    ) async throws -> CloudEditSaveOperation {
+        throw CloudError(kind: .decoding, message: "This Cloud provider does not support rendered image saves.")
+    }
+
+    func renderedEditOperation(assetID: String, operationID: String) async throws -> CloudEditSaveOperation {
+        throw CloudError(kind: .decoding, message: "This Cloud provider does not support rendered image saves.")
+    }
+
+    func assetVersion(assetID: String) async throws -> Date {
+        throw CloudError(kind: .decoding, message: "This Cloud provider does not expose asset versions.")
+    }
 }
 
 /// How a backup upload is sent with a background `URLSession`, which needs the

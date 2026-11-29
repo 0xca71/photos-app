@@ -39,6 +39,8 @@ filter:
     - viewAsset
     - downloadAsset
     - playAssetVideo
+    - saveAssetEditFile
+    - getAssetEditSave
     # Albums, partners, memories, search
     - getAllAlbums
     - createSharedLink

@@ -47,6 +47,21 @@ final class ZoomingImageView: UIScrollView, UIScrollViewDelegate {
 
     var isZoomed: Bool { zoomScale > minimumZoomScale + 0.01 }
 
+    /// The displayed portion of the image in unit coordinates with a top-left origin.
+    func visibleCropRect() -> CGRect {
+        guard imageView.bounds.width > 0, imageView.bounds.height > 0 else {
+            return CGRect(x: 0, y: 0, width: 1, height: 1)
+        }
+        let visible = convert(bounds, to: imageView).intersection(imageView.bounds)
+        let rect = CGRect(
+            x: visible.minX / imageView.bounds.width,
+            y: visible.minY / imageView.bounds.height,
+            width: visible.width / imageView.bounds.width,
+            height: visible.height / imageView.bounds.height
+        )
+        return rect.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+
     /// Where the photo is drawn, in `view`'s coordinates (the dismiss animation starts there).
     func imageFrame(in view: UIView?) -> CGRect {
         imageView.convert(imageView.bounds, to: view)

@@ -110,6 +110,18 @@ public actor BackupEngine {
         await publish(force: true)
     }
 
+    /// Marks a PhotoKit item as already uploaded by the foreground editor. The next backup run
+    /// therefore keeps the same remote asset instead of creating and stacking another version.
+    public func markEditSaved(localID: String, modifiedAt: Date?, remoteID: String) async {
+        do {
+            try await database.writer.write { db in
+                try BackupStore.markEditSaved(localID: localID, modifiedAt: modifiedAt, remoteID: remoteID, in: db)
+            }
+        } catch {
+            Log.backup.error("Could not record foreground edit: \(String(describing: error), privacy: .public)")
+        }
+    }
+
     private func pump() async {
         let settings = settings()
         guard settings.isEnabled else { return setActivity(.off) }

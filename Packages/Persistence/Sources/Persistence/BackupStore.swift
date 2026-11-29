@@ -152,6 +152,39 @@ public enum BackupStore {
         try task.update(db)
     }
 
+    /// Records that a PhotoKit edit was already uploaded by the foreground editor. This keeps
+    /// the next backup scan from treating the edited PhotoKit version as a new stacked upload.
+    public static func markEditSaved(localID: String, modifiedAt: Date?, remoteID: String, now: Date = .now, in db: Database) throws {
+        if var task = try UploadTaskRecord
+            .filter(Column("localId") == localID && Column("part") == UploadTaskRecord.Part.single.rawValue)
+            .fetchOne(db) {
+            task.assetModifiedAt = modifiedAt
+            task.state = .done
+            task.attempts = 0
+            task.nextAttemptAt = nil
+            task.lastError = nil
+            task.remoteId = remoteID
+            task.replacesRemoteId = nil
+            task.bodyFile = nil
+            task.bytes = nil
+            task.sessionTaskId = nil
+            task.finishedAt = now
+            try task.update(db)
+        } else {
+            var task = UploadTaskRecord(
+                localId: localID,
+                part: .single,
+                assetModifiedAt: modifiedAt,
+                state: .done,
+                attempts: 0,
+                remoteId: remoteID,
+                createdAt: now,
+                finishedAt: now
+            )
+            try task.insert(db)
+        }
+    }
+
     /// Recent failures with readable messages, newest first.
     public static func problems(limit: Int, in db: Database) throws -> [UploadTaskRecord] {
         try UploadTaskRecord.fetchAll(db, sql: """

@@ -55,6 +55,37 @@ enum EditSaver {
         }
     }
 
+    /// Installs an already rendered HEIC in PhotoKit. The bytes are copied directly so the
+    /// remote save and the local edit use the same HDR-preserving file.
+    static func savePhoneRendered(localID: String, fileURL: URL, state: EditState) async throws {
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localID], options: nil).firstObject,
+              asset.mediaType == .image,
+              !asset.mediaSubtypes.contains(.photoLive) else { throw saveError() }
+        let input = try await contentEditingInput(for: asset)
+        let output = PHContentEditingOutput(contentEditingInput: input)
+        output.adjustmentData = PHAdjustmentData(formatIdentifier: formatIdentifier, formatVersion: formatVersion, data: try JSONEncoder().encode(state))
+        let target = try output.renderedContentURL(for: .heic)
+        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.copyItem(at: fileURL, to: target)
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetChangeRequest(for: asset).contentEditingOutput = output
+        }
+    }
+
+    /// Adds the rendered HEIC as a separate PhotoKit asset for a local "Save as New".
+    @discardableResult
+    static func createPhoneCopy(fileURL: URL, createdAt: Date?) async throws -> String {
+        var localID: String?
+        try await PHPhotoLibrary.shared().performChanges {
+            let request = PHAssetCreationRequest.forAsset()
+            request.creationDate = createdAt
+            request.addResource(with: .photo, fileURL: fileURL, options: nil)
+            localID = request.placeholderForCreatedAsset.localIdentifier
+        }
+        guard let localID else { throw saveError() }
+        return localID
+    }
+
     static func revertPhone(localID: String) async throws {
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localID], options: nil).firstObject else { return }
         try await PHPhotoLibrary.shared().performChanges {
@@ -164,6 +195,91 @@ enum EditSaver {
         let result = try await connection.upload(CloudUploadFile(fileURL: target, fileName: target.lastPathComponent, createdAt: createdAt ?? .now, modifiedAt: .now))
         try await connection.stack(assetIDs: [result.assetID, assetID])
         session.syncNow()
+    }
+
+    /// Fast crop from the viewer. The original is rendered once to HEIC, then that exact file is
+    /// sent to the server and, for phone assets, installed in PhotoKit. Videos and Live Photos
+    /// are intentionally rejected by the caller because their paired resources need a different
+    /// edit pipeline.
+    @MainActor
+    static func saveQuickCrop(item: TimelineItem, crop: CGRect, mode: CloudEditSaveMode, session: LibrarySession) async throws {
+        guard !item.isVideo, !item.isLivePhoto else { throw saveError() }
+        let details = item.isRemote ? session.detailsNow(for: item.id) : nil
+        let connection: (any CloudConnection)?
+        if item.isRemote {
+            connection = try session.connected()
+        } else {
+            connection = nil
+        }
+        let expectedVersion: Date?
+        if let connection {
+            expectedVersion = try await connection.assetVersion(assetID: item.id)
+        } else {
+            expectedVersion = nil
+        }
+        let fileName = details?.asset.originalFileName ?? session.phoneImages.fileInfo(localID: item.localID ?? "")?.name ?? "\(item.id).HEIC"
+        let folder = FileManager.default.temporaryDirectory.appending(path: "quick-crop-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let source: URL
+        if let localID = item.localID {
+            source = try await session.phoneImages.exportFile(localID: localID)
+        } else {
+            source = try await session.originals.file(assetID: item.id, fileName: fileName)
+        }
+        defer { if source.path.hasPrefix(FileManager.default.temporaryDirectory.path) { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) } }
+
+        var state = EditState()
+        state.crop = crop
+        let target = folder.appending(path: "\(source.deletingPathExtension().lastPathComponent).HEIC")
+        try renderPhoto(from: source, state: state, to: target)
+
+        var remoteID: String?
+        if item.isRemote {
+            guard let connection, let expectedVersion else { throw CloudError.notConnected }
+            let operation = try await connection.saveRenderedEdit(
+                fileURL: target,
+                fileName: target.lastPathComponent,
+                assetID: item.id,
+                mode: mode,
+                expectedVersion: expectedVersion,
+                idempotencyKey: UUID().uuidString
+            )
+            let completed = try await waitForRenderedEdit(operation, connection: connection)
+            remoteID = mode == .overwrite ? item.id : completed.resultAssetID
+            guard let remoteID else { throw saveError() }
+        }
+
+        if let localID = item.localID {
+            if mode == .overwrite {
+                try await savePhoneRendered(localID: localID, fileURL: target, state: state)
+                if let remoteID { await session.markLocalEditSaved(localID: localID, remoteID: remoteID) }
+            } else {
+                let copyID = try await createPhoneCopy(fileURL: target, createdAt: details?.asset.fileCreatedAt ?? Date.now)
+                if let remoteID { await session.markLocalEditSaved(localID: copyID, remoteID: remoteID) }
+            }
+            session.phoneImages.libraryChanged()
+        }
+
+        var invalidated = [item.id]
+        if let remoteID, mode == .copy { invalidated.append(remoteID) }
+        await session.pipeline.forget(assetIDs: invalidated)
+        await session.originals.forget(assetIDs: invalidated)
+        session.syncNow()
+    }
+
+    private static func waitForRenderedEdit(_ initial: CloudEditSaveOperation, connection: any CloudConnection) async throws -> CloudEditSaveOperation {
+        var operation = initial
+        while operation.status == .queued || operation.status == .rendering || operation.status == .publishing || operation.status == .processing {
+            try await Task.sleep(for: .milliseconds(350))
+            try Task.checkCancellation()
+            operation = try await connection.renderedEditOperation(assetID: operation.assetID, operationID: operation.id)
+        }
+        guard operation.status == .completed else {
+            throw CloudError(kind: .http(status: 409), message: operation.error ?? String(localized: "The edited image could not be saved."))
+        }
+        return operation
     }
 
     private static func saveError() -> CloudError {
