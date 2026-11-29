@@ -80,8 +80,10 @@ final class LibraryUIState {
     var timeScaleAnchor: String?
     var zoomCommand: ZoomCommand?
     var scrollTarget: Date?
+    var scrollCommand: ScrollCommand?
 
     enum ZoomCommand: Equatable { case zoomIn, zoomOut }
+    enum ScrollCommand: Equatable { case bottom }
 
     // MARK: Scrolling reports
 

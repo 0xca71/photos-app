@@ -32,6 +32,12 @@ final class PhotoGridViewController: UIViewController {
     /// Keeps the visible tile anchored when a server-backed grid appends a batch.
     /// Regular collections retain the historical behavior of staying at the newest end.
     var preservesPositionWhenAppending = false
+    var preventsTabReselectScrollToTop = false {
+        didSet {
+            guard isViewLoaded else { return }
+            collectionView.scrollsToTop = !preventsTabReselectScrollToTop
+        }
+    }
     /// View Options › Aspect Ratio Grid: whole photos in their tiles instead of square crops.
     var aspectRatioGrid = false {
         didSet { if aspectRatioGrid != oldValue { reconfigureVisibleCells() } }
@@ -142,6 +148,7 @@ final class PhotoGridViewController: UIViewController {
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.backgroundColor = .systemBackground
         collectionView.showsVerticalScrollIndicator = false
+        collectionView.scrollsToTop = !preventsTabReselectScrollToTop
         collectionView.alwaysBounceVertical = true
         collectionView.contentInsetAdjustmentBehavior = .never
         if #available(iOS 26.0, *), hasLibraryHeader {
@@ -373,7 +380,7 @@ final class PhotoGridViewController: UIViewController {
         return collectionView.contentOffset.y >= maxOffset - max(gridLayout.itemSide, 44)
     }
 
-    private func scrollToBottom() {
+    func scrollToBottom() {
         let insets = collectionView.adjustedContentInset
         let maxOffset = max(-insets.top, collectionView.contentSize.height - collectionView.bounds.height + insets.bottom)
         collectionView.setContentOffset(CGPoint(x: 0, y: maxOffset), animated: false)

@@ -352,6 +352,7 @@ struct PhotoGridView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> PhotoGridViewController {
         let controller = PhotoGridViewController(pipeline: session.pipeline, columns: columns, hasLibraryHeader: isPrimary && ui != nil)
         controller.phoneImages = session.phoneImages
+        controller.preventsTabReselectScrollToTop = isPrimary
         controller.showsStatus = showsStatus && mode == .library
         controller.caption = caption
         controller.onColumnsChanged = { newValue in columns = newValue }
@@ -425,6 +426,13 @@ struct PhotoGridView: UIViewControllerRepresentable {
                 guard ui.scrollTarget == target else { return }
                 controller.scroll(to: target)
                 ui.scrollTarget = nil
+            }
+        }
+        if isPrimary, ui.scrollCommand == .bottom {
+            DispatchQueue.main.async {
+                guard ui.scrollCommand == .bottom else { return }
+                controller.scrollToBottom()
+                ui.scrollCommand = nil
             }
         }
     }
