@@ -15,9 +15,11 @@ struct LibraryScreen: View {
         let query = CloudTimelineQuery(userID: session.account.userID, filter: ui.filter,
                                        addedOrder: ui.sort == .added, showScreenshots: ui.options.showScreenshots,
                                        showShared: ui.options.showSharedWithYou)
-        LibraryTimelineView(model: model, session: session, ui: ui, query: query, previousAssetID: $previousAssetID)
-            .id(query)
-            .id(session.server)
+        NavigationStack {
+            LibraryTimelineView(model: model, session: session, ui: ui, query: query, previousAssetID: $previousAssetID)
+                .id(query)
+                .id(session.server)
+        }
     }
 }
 
@@ -62,7 +64,7 @@ private struct LibraryTimelineView: View {
                 syncPaused: model.isSyncPaused,
                 randomJump: { browse(.random) },
                 canRandomJump: request == nil && (!serverGrid || window?.count != 0),
-                selectionMenu: { AnyView(SelectionMenu(model: model, session: session, ui: ui, items: snapshot.items)) }
+                selectionMenu: { SelectionMenu(model: model, session: session, ui: ui, items: snapshot.items) }
             )
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.frame(in: .global).maxY

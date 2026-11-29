@@ -58,7 +58,7 @@ Photos and personal details are blurred.
 **Library**
 - One timeline of iPhone and Cloud photos, de-duplicated by SHA-1, with small badges showing where each lives (phone, Cloud, or both).
 - Grid: pinch between 1, 3, 5, 15 and 30 columns; Years / Months / All; scrubber; drag-to-select with auto-scroll.
-- Filter menu: Added or Captured, Favourites, Edited, Shared with You, Captured by Me, Not in an Album, media types, aspect-ratio grid.
+- Use the top-right navigation bar to filter the grid or enter Select mode, even when photos have scrolled behind it. The filter menu includes Added or Captured, Favourites, Edited, Shared with You, Captured by Me, Not in an Album, media types, and aspect-ratio grid.
 - **Random Jump** in the Library filter menu highlights a random Gallery asset in the grid, without opening it or changing the filter or sort. With Photos access off, the grid browses the signed-in server directly. For filters the server can count, a jump needs only the bucket counts and the destination month's metadata; filters such as Edited or Screenshots can take longer because they need asset metadata.
 - Instant, offline launch from the phone's database; changes sync in the background.
 
@@ -82,6 +82,7 @@ Photos and personal details are blurred.
 
 **Collections and Search**
 - Memories, Pinned, Albums, Shared Albums, Media Types, Utilities: Hidden and Recently Deleted (Face ID), Captured by Me, Archive.
+- Random Explore: use Filters or Shuffle in the top-right navigation bar; tap a photo in the grid to open its preview.
 - Map of geotagged photos.
 - Reorder and collapse sections; three layouts.
 - Recently Deleted: days left on each item, select to recover or delete for good.

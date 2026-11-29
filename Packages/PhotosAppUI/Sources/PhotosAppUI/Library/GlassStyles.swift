@@ -1,27 +1,14 @@
 import SwiftUI
 import UIKit
 
-enum GlassStyle {
-    case regular
-    case clear
-    case dark
-}
-
 /// Liquid Glass in SwiftUI (iOS 26), with a material fallback on earlier versions.
 extension View {
     @ViewBuilder
-    func glassSurface<S: Shape>(_ shape: S, interactive: Bool = true, style: GlassStyle = .regular) -> some View {
+    func glassSurface<S: Shape>(_ shape: S, interactive: Bool = true) -> some View {
         if #available(iOS 26.0, *) {
-            let glass: SwiftUI.Glass = switch style {
-            case .regular: .regular
-            // Clearer glass: more of the photos show through.
-            case .clear: .clear.tint(Color(.systemBackground).opacity(0.18))
-            // Clear glass with a dark tint, for buttons over the dark Library band.
-            case .dark: .clear.tint(.black.opacity(0.28))
-            }
-            self.glassEffect(interactive ? glass.interactive() : glass, in: shape)
+            self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
         } else {
-            self.background(style == .dark ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(.regularMaterial), in: shape)
+            self.background(.regularMaterial, in: shape)
         }
     }
 }
