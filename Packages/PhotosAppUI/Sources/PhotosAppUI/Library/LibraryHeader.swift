@@ -40,7 +40,7 @@ struct LibraryHeader: View {
                 .font(.largeTitle.bold())
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .fixedSize(horizontal: true, vertical: false)
                 .accessibilityAddTraits(.isHeader)
         }
     }

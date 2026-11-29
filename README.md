@@ -58,7 +58,7 @@ Photos and personal details are blurred.
 **Library**
 - One timeline of iPhone and Cloud photos, de-duplicated by SHA-1, with small badges showing where each lives (phone, Cloud, or both).
 - Grid: pinch between 1, 3, 5, 15 and 30 columns; Years / Months / All; scrubber; drag-to-select with auto-scroll.
-- Use the top-right navigation bar to filter the grid or enter Select mode, even when photos have scrolled behind it. The filter menu includes Added or Captured, Favourites, Edited, Shared with You, Captured by Me, Not in an Album, media types, and aspect-ratio grid.
+- The full Library title stays on the left as photos scroll behind it. Use the buttons on the right to filter the grid or enter Select mode. The filter menu includes Added or Captured, Favourites, Edited, Shared with You, Captured by Me, Not in an Album, media types, and aspect-ratio grid.
 - When browsing Gallery without iPhone Photos access, the Library loads the complete filtered asset list before displaying the grid. Scroll across months without waiting for another page; thumbnails still load on demand. The first load can take longer on large libraries or for filters that require per-asset metadata, such as Edited or Screenshots.
 - **Random Jump** highlights a random matching Gallery asset without opening it or changing the filter or sort. Repeated jumps reuse the loaded index rather than replacing the grid with the destination month.
 - Instant, offline launch from the phone's database; changes sync in the background.
