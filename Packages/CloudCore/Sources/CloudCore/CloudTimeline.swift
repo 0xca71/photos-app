@@ -29,7 +29,7 @@ public struct CloudTimelineQuery: Hashable, Sendable {
         self.showShared = showShared
     }
 
-    /// Whether matching rows still need to be counted after loading a server bucket.
+    /// Whether the rows matching this query can be fewer than the server's bucket count.
     public var hasClientFilter: Bool {
         if !showScreenshots && filter != .videos { return true }
         switch filter {

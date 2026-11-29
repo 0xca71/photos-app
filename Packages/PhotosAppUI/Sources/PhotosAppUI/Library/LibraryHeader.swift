@@ -1,8 +1,7 @@
 import CloudCore
 import SwiftUI
 
-/// The Library subtitle over the grid. The navigation bar owns the title and
-/// actions so tapping a control can't select a photo scrolling underneath it.
+/// The subtitle sits over the grid; the fixed title and actions live in the navigation bar.
 struct LibraryHeader: View {
     @Bindable var ui: LibraryUIState
     let itemCount: Int
@@ -20,13 +19,30 @@ struct LibraryHeader: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 14)
             .shadow(color: .black.opacity(0.25), radius: 6, y: 1)
-            .navigationTitle("Library")
-            .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbar { trailingControls }
+            .toolbar {
+                if #available(iOS 26.0, *) {
+                    leadingTitle.sharedBackgroundVisibility(.hidden)
+                } else {
+                    leadingTitle
+                }
+                trailingControls
+            }
             .alert("Syncing with Cloud Paused", isPresented: $showsPausedAlert) {
                 Button("OK", role: .cancel) {}
             }
+    }
+
+    private var leadingTitle: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Text("Library")
+                .font(.largeTitle.bold())
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+        }
     }
 
     // MARK: Subtitle

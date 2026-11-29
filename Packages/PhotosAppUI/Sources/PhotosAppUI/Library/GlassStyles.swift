@@ -27,8 +27,26 @@ struct GlassGroup<Content: View>: View {
     }
 }
 
-/// A dark band at the top of a screen, blurred more at the very top and fading out
-/// downwards, so white titles read over photos (the Library header).
+/// A single gradient behind the Library's status bar, toolbar and subtitle.
+struct LibraryTopScrim: View {
+    let height: CGFloat
+
+    var body: some View {
+        LinearGradient(stops: [
+            .init(color: .black.opacity(0.76), location: 0),
+            .init(color: .black.opacity(0.58), location: 0.56),
+            .init(color: .black.opacity(0), location: 1),
+        ], startPoint: .top, endPoint: .bottom)
+        .frame(height: height)
+        // Expand the container, not just the gradient, to anchor it at the top of the window.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea(.container, edges: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Blurred header backdrop used by collection destinations and Random Explore.
 struct TopScrim: View {
     var height: CGFloat
 
