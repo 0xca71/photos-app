@@ -95,9 +95,7 @@ private struct LibraryTimelineView: View {
         .onDisappear { cancelJump() }
         .onChange(of: ui.isSelecting) { _, selecting in if selecting { cancelJump() } }
         .onChange(of: ui.section) { _, section in
-            if section == .library {
-                ui.scrollToBottomRequested = true
-            } else {
+            if section != .library {
                 cancelJump()
             }
         }
@@ -427,12 +425,6 @@ struct PhotoGridView: UIViewControllerRepresentable {
                 guard ui.scrollTarget == target else { return }
                 controller.scroll(to: target)
                 ui.scrollTarget = nil
-            }
-        }
-        if isPrimary, ui.scrollToBottomRequested {
-            DispatchQueue.main.async {
-                controller.scrollToBottom()
-                ui.scrollToBottomRequested = false
             }
         }
     }
