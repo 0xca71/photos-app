@@ -165,6 +165,8 @@ Photos and personal details are blurred.
 
 With a free account the app must be re-signed every **7 days**: install the same `.ipa` again (AltStore can do it automatically). Your data is kept.
 
+**Publishing from this fork:** run **Actions → Build unsigned IPA → Run workflow** on the branch you want to publish. Every successful branch build makes its exact `Photos.ipa` public. The default-branch **Release unsigned IPA** workflow uploads the artifact (no rebuild), then triggers [source sync and Pages deployment](https://github.com/0xca71/altstore/actions/workflows/sync.yml). Refresh AltStore after deployment. See the [source repository](https://github.com/0xca71/altstore#photos-app-release-workflow) for the required dispatch secret.
+
 **Server address:** plain HTTP works on your home network (e.g. `192.168.1.10:2283`).
 
 **Away from home with Tailscale:** use your server's Tailscale **name**, not its number. In the Tailscale app or admin page, turn on **MagicDNS** and copy the server's full name, which ends in `.ts.net`. Then enter it in the app with the port, for example `http://my-server.tail1234.ts.net:2283`. Plain HTTP is fine here because Tailscale already encrypts everything between your devices. A Tailscale number such as `100.x.y.z` won't work with the release build (iOS blocks plain HTTP to it); a server with HTTPS works anywhere.

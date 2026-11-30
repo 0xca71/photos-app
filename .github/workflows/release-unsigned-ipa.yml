@@ -1,115 +1,57 @@
 name: Release unsigned IPA
 
 on:
-  push:
-    tags:
-      - "v*"
-  workflow_dispatch:
-    inputs:
-      release_tag:
-        description: "Release tag to create, for example v0.8.6"
-        required: true
-        type: string
+  workflow_run:
+    workflows: [Build unsigned IPA]
+    types: [completed]
 
-permissions:
-  contents: write
-
-concurrency:
-  group: release-unsigned-ipa-${{ github.ref }}
-  cancel-in-progress: true
+permissions: {}
 
 jobs:
   release:
-    name: Build and release unsigned IPA
-    runs-on: macos-26
-    timeout-minutes: 60
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/build-unsigned-ipa.yml' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.event != 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
     env:
-      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
-      ALTSTORE_DISPATCH_TOKEN: ${{ secrets.ALTSTORE_DISPATCH_TOKEN }}
-
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      TAG: ipa-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
     steps:
-      - name: Check out selected ref
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref }}
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Show tool versions
-        run: |
-          xcodebuild -version
-          xcodegen --version
-
-      - name: Fetch depth model
-        run: Scripts/fetch-depth-model.sh
-
-      - name: Generate Xcode project
-        run: xcodegen generate
-
-      - name: Build unsigned app
-        run: |
-          xcodebuild \
-            -project Photos.xcodeproj \
-            -scheme Photos \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY='' \
-            build
-
-      - name: Package IPA
-        shell: bash
+      # Never check out or execute code from the branch that produced the IPA.
+      - name: Publish the completed build's artifact
         run: |
           set -euo pipefail
-
-          app_path="build/DerivedData/Build/Products/Release-iphoneos/Photos.app"
-          test -d "$app_path"
-
-          rm -rf build/Payload
-          mkdir -p build/Payload
-          cp -R "$app_path" build/Payload/Photos.app
-
-          (cd build && zip -qry Photos.ipa Payload)
-          test -s build/Photos.ipa
-          unzip -l build/Photos.ipa | sed -n '1,20p'
-
-      - name: Create or update GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" build/Photos.ipa --repo "$GITHUB_REPOSITORY" --clobber
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" \
+            -n "Photos-unsigned-ipa-$RUN_ID" -D package
+          ipa=package/Photos.ipa
+          test -f "$ipa" && test ! -L "$ipa" && test -s "$ipa" || exit 1
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            digest=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets \
+              --jq '.assets[] | select(.name == "Photos.ipa") | .digest')
+            test "$digest" = "sha256:$(sha256sum "$ipa" | cut -d' ' -f1)"
           else
-            gh release create "$RELEASE_TAG" build/Photos.ipa \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
-              --title "Photos $RELEASE_TAG" \
-              --generate-notes
+            gh release create "$TAG" "$ipa" -R "$GITHUB_REPOSITORY" --target "$HEAD_SHA" --latest \
+              --title "Photos · $BRANCH · $TAG" \
+              --notes "Unsigned IPA from https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID (commit $HEAD_SHA)."
           fi
 
-      - name: Notify AltStore source
-        if: ${{ env.ALTSTORE_DISPATCH_TOKEN != '' }}
+  notify:
+    needs: release
+    runs-on: ubuntu-latest
+    environment: altstore-notify
+    steps:
+      - name: Refresh the AltStore source
         env:
-          GH_TOKEN: ${{ env.ALTSTORE_DISPATCH_TOKEN }}
+          GH_TOKEN: ${{ secrets.ALTSTORE_DISPATCH_TOKEN }}
         run: |
-          set -euo pipefail
-          python3 - <<'PY' > "$RUNNER_TEMP/altstore-dispatch.json"
-          import json
-          import os
-
-          print(json.dumps({
-              "event_type": "app-released",
-              "client_payload": {
-                  "repository": os.environ["GITHUB_REPOSITORY"],
-                  "tag": os.environ["RELEASE_TAG"],
-                  "sha": os.environ["GITHUB_SHA"],
-              },
-          }))
-          PY
-          gh api --method POST repos/0xca71/altstore/dispatches \
-            --input "$RUNNER_TEMP/altstore-dispatch.json"
+          : "${GH_TOKEN:?Set ALTSTORE_DISPATCH_TOKEN in the altstore-notify environment}"
+          gh workflow run sync.yml -R 0xca71/altstore --ref main
