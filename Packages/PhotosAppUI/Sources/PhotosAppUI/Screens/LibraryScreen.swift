@@ -9,61 +9,19 @@ struct LibraryScreen: View {
     let model: AppModel
     let session: LibrarySession
     @Bindable var ui: LibraryUIState
-    @State private var previousAssetID: String?
-
-    var body: some View {
-        let query = CloudTimelineQuery(userID: session.account.userID, filter: ui.filter,
-                                       addedOrder: ui.sort == .added, showScreenshots: ui.options.showScreenshots,
-                                       showShared: ui.options.showSharedWithYou)
-        NavigationStack {
-            LibraryTimelineView(model: model, session: session, ui: ui, query: query, previousAssetID: $previousAssetID)
-                .id(query)
-                .id(session.server)
-        }
-    }
-}
-
-/// Owns requests and grid commands for exactly one account, server, and filtered dataset.
-private struct LibraryTimelineView: View {
-    let model: AppModel
-    let session: LibrarySession
-    @Bindable var ui: LibraryUIState
-    let query: CloudTimelineQuery
-    @Binding var previousAssetID: String?
     @AppStorage("library.columns") private var columns = 5
     @State private var filtered = FilteredTimeline()
     @State private var headerBottom: CGFloat = 120
     /// The bottom safe area: the tab bar (and its accessory), or just the home indicator.
     @State private var safeBottom: CGFloat = 0
     @State private var timeGroups = TimeGroupCache()
-    @State private var serverIndex: CloudTimelineIndex?
-    @State private var usesServerIndex = false
-    @State private var randomTarget: LibraryRandomTarget?
-    @State private var jumpFrom: TimeScale?
-    @State private var sequence = 0
-    @State private var loadError: String?
-
-    private var serverGrid: Bool {
-        usesServerIndex || (session.photoAccess != .authorized && session.photoAccess != .limited)
-    }
-
-    private var snapshot: TimelineSnapshot {
-        if serverGrid {
-            guard let serverIndex else { return TimelineSnapshot() }
-            // One immutable index per view identity. Local snapshots have positive versions.
-            return TimelineSnapshot(items: serverIndex.items, version: -2, isLoaded: true)
-        }
-        return filtered.snapshot(for: session.timeline, ui: ui, myUserID: query.userID)
-    }
-
-    private var needsIndex: Bool {
-        serverIndex == nil && loadError == nil && session.server != nil && ui.section == .library
-            && (serverGrid || jumpFrom != nil)
-    }
-
     var body: some View {
-        let snapshot = self.snapshot
-        ZStack(alignment: .top) {
+        NavigationStack { library }
+    }
+
+    private var library: some View {
+        let snapshot = filtered.snapshot(for: session.timeline, ui: ui, myUserID: session.account.userID)
+        return ZStack(alignment: .top) {
             if #available(iOS 26.0, *) {
                 content(snapshot).scrollEdgeEffectHidden(for: .top)
             } else {
@@ -74,8 +32,6 @@ private struct LibraryTimelineView: View {
                 ui: ui,
                 itemCount: snapshot.items.count,
                 syncPaused: model.isSyncPaused,
-                randomJump: requestRandomJump,
-                canRandomJump: !needsIndex && session.server != nil && serverIndex?.items.isEmpty != true,
                 selectionMenu: { SelectionMenu(model: model, session: session, ui: ui, items: snapshot.items) }
             )
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -91,65 +47,6 @@ private struct LibraryTimelineView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { safeBottom = $0 }
-        .task(id: needsIndex) { if needsIndex { await loadIndex() } }
-        .onDisappear { cancelJump() }
-        .onChange(of: ui.isSelecting) { _, selecting in if selecting { cancelJump() } }
-        .onChange(of: ui.section) { _, section in
-            if section != .library {
-                cancelJump()
-            }
-        }
-        .onChange(of: ui.timeScale) { _, scale in
-            // A jump from Years/Months opens All before its grid can consume the command.
-            if scale != .all || randomTarget == nil { cancelJump() }
-        }
-        .onChange(of: ui.scrollTarget) { _, date in if date != nil { cancelJump() } }
-    }
-
-    private func cancelJump() {
-        jumpFrom = nil
-        randomTarget = nil
-    }
-
-    private func loadIndex() async {
-        let server = session.server
-        do {
-            guard let source = try session.connected() as? any CloudTimelineBrowsing else {
-                throw CloudError(kind: .transport, message: String(localized: "This server does not support timeline browsing."))
-            }
-            let index = try await CloudTimelineIndex(source: source, query: query)
-            guard !Task.isCancelled, needsIndex, model.session === session, session.server == server else { return }
-            serverIndex = index
-            if jumpFrom == ui.timeScale, !ui.isSelecting, ui.scrollTarget == nil { jump(in: index) }
-            jumpFrom = nil
-        } catch {
-            guard !Task.isCancelled, needsIndex, model.session === session, session.server == server else { return }
-            loadError = CloudError.message(for: error)
-            jumpFrom = nil
-            if !serverGrid { ui.showToast(CloudError.message(for: error)) }
-        }
-    }
-
-    private func requestRandomJump() {
-        ui.scrollTarget = nil
-        if let serverIndex {
-            jump(in: serverIndex)
-        } else {
-            loadError = nil
-            jumpFrom = ui.timeScale
-        }
-    }
-
-    private func jump(in index: CloudTimelineIndex) {
-        guard let position = index.randomIndex(previousID: previousAssetID) else { return }
-        let id = index.items[position].id
-        // Prefer the merged grid; album membership is only authoritative on the server.
-        let local = !serverGrid && query.filter != .notInAlbum ? snapshot.items.firstIndex { $0.id == id } : nil
-        if local == nil { usesServerIndex = true }
-        sequence += 1
-        previousAssetID = id
-        randomTarget = LibraryRandomTarget(index: local ?? position, assetID: id, version: snapshot.version, sequence: sequence)
-        ui.timeScale = .all
     }
 
     /// Select mode's footer replaces the tab bar; the grid clears it as before.
@@ -159,57 +56,33 @@ private struct LibraryTimelineView: View {
 
     @ViewBuilder
     private func content(_ snapshot: TimelineSnapshot) -> some View {
-        if snapshot.items.isEmpty {
-            emptyState(loaded: snapshot.isLoaded)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            switch ui.timeScale {
-            case .all:
-                grid(snapshot).ignoresSafeArea()
-            case .months, .years:
-                TimeScaleView(
-                    scale: ui.timeScale,
-                    groups: timeGroups.groups(for: snapshot, scale: ui.timeScale),
-                    pipeline: session.pipeline,
-                    ui: ui,
-                    topInset: headerBottom + 6,
-                    bottomInset: bottomPadding
-                )
-                .ignoresSafeArea()
-                .background(Color(.systemBackground))
+        switch ui.timeScale {
+        case .all:
+            ZStack {
+                PhotoGridView(snapshot: snapshot, session: session, columns: $columns, ui: ui,
+                              insets: UIEdgeInsets(top: headerBottom + 6, left: 0, bottom: bottomPadding, right: 0))
+                    .ignoresSafeArea()
+                    .opacity(snapshot.items.isEmpty ? 0 : 1)
+                if snapshot.isLoaded && snapshot.items.isEmpty {
+                    if ui.isFiltered {
+                        ContentUnavailableView("No Items", systemImage: "line.3.horizontal.decrease.circle",
+                                               description: Text("Nothing matches the current filter."))
+                    } else {
+                        EmptyLibraryView(session: session, connection: model.connection)
+                    }
+                }
             }
-        }
-    }
-
-    private func grid(_ snapshot: TimelineSnapshot) -> PhotoGridView {
-        PhotoGridView(snapshot: snapshot, session: session, columns: $columns, ui: ui,
-                      insets: UIEdgeInsets(top: headerBottom + 6, left: 0, bottom: bottomPadding, right: 0),
-                      randomTarget: randomTarget)
-    }
-
-    @ViewBuilder
-    private func emptyState(loaded: Bool) -> some View {
-        if serverGrid, let loadError {
-            ContentUnavailableView {
-                Label("Couldn’t Load Library", systemImage: "exclamationmark.icloud")
-            } description: {
-                Text(loadError)
-            } actions: {
-                Button("Try Again") { self.loadError = nil }
-            }
-        } else if serverGrid && !loaded {
-            if case .unreachable(let reasons) = model.connection {
-                ContentUnavailableView("Server Not Reachable", systemImage: "wifi.exclamationmark", description: Text(reasons.joined(separator: "\n")))
-            } else { ProgressView("Loading Your Library") }
-        } else if loaded {
-            if ui.isFiltered {
-                ContentUnavailableView("No Items", systemImage: "line.3.horizontal.decrease.circle",
-                                       description: Text("Nothing matches the current filter."))
-            } else if serverGrid {
-                ContentUnavailableView("No Photos", systemImage: "photo.on.rectangle", description: Text("Photos on your Cloud server appear here."))
-            } else {
-                EmptyLibraryView(session: session, connection: model.connection)
-            }
+        case .months, .years:
+            TimeScaleView(
+                scale: ui.timeScale,
+                groups: timeGroups.groups(for: snapshot, scale: ui.timeScale),
+                pipeline: session.pipeline,
+                ui: ui,
+                topInset: headerBottom + 6,
+                bottomInset: bottomPadding
+            )
+            .ignoresSafeArea()
+            .background(Color(.systemBackground))
         }
     }
 }
@@ -220,7 +93,7 @@ final class FilteredTimeline {
     private struct Key: Equatable {
         let version: Int
         let sort: LibrarySort
-        let filter: CloudTimelineFilter
+        let filter: LibraryFilter
         let options: LibraryViewOptions
     }
     private var key: Key?
@@ -332,7 +205,6 @@ struct PhotoGridView: UIViewControllerRepresentable {
     @Binding var columns: Int
     var ui: LibraryUIState?
     var insets: UIEdgeInsets = .zero
-    var randomTarget: LibraryRandomTarget? = nil
     /// The Library's own grid: reports scrolling to the chrome and takes its commands
     /// (zoom, share, scroll). False for secondary grids such as Show Selected.
     var isPrimary = true
@@ -395,8 +267,6 @@ struct PhotoGridView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: PhotoGridViewController, context: Context) {
-        controller.setRandomTarget(isPrimary ? randomTarget : nil,
-                                   allowed: randomTarget?.version == snapshot.version && ui?.isSelecting == false && ui?.scrollTarget == nil)
         controller.apply(items: snapshot.items, version: snapshot.version)
         controller.contentInsets = insets
         controller.preservesPositionWhenAppending = preservesPositionWhenAppending
