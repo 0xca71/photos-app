@@ -25,6 +25,11 @@ struct PhotosShell: View {
             }
         }
         .environment(\.phoneImages, model.session?.phoneImages)
+        .task(id: model.session?.account.userID) {
+            if let session = model.session, session.photoAccess == .notDetermined {
+                await session.requestPhotoAccess()
+            }
+        }
         .sheet(item: $ui.pendingSheet) { sheet in
             if let session = model.session {
                 selectionSheet(sheet, session: session)

@@ -25,9 +25,13 @@ final class PhotoGridViewController: UIViewController {
     /// user is touching or moving the grid, whether it's at the newest photos, and
     /// whether the user scrolled (which morphs the bottom bar).
     var onScrollInfo: ((_ range: ClosedRange<Date>?, _ interacting: Bool, _ atBottom: Bool, _ userScrolled: Bool) -> Void)?
+    /// Years/Months can create the grid on the same tap. Land after its initial scroll to the newest item.
+    var jumpAfterLayout: LibraryJump? {
+        didSet { if jumpAfterLayout != nil { viewIfLoaded?.setNeedsLayout() } }
+    }
     /// Space under the overlaid header and above the tab bar (or select footer).
     var contentInsets = UIEdgeInsets.zero {
-        didSet { if contentInsets != oldValue { updateViewport { applyInsets() } } }
+        didSet { if contentInsets != oldValue { applyInsets() } }
     }
     /// Keeps the visible tile anchored when a server-backed grid appends a batch.
     /// Regular collections retain the historical behavior of staying at the newest end.
@@ -81,10 +85,6 @@ final class PhotoGridViewController: UIViewController {
     private let scrubber = ScrubberView()
     private var lastReport: (range: ClosedRange<Date>?, interacting: Bool, atBottom: Bool)?
     private var userScrollReported = false
-    private var changingViewport = false
-    private var pendingRandomTarget: LibraryRandomTarget?
-    private var latestRandomSequence: Int?
-    private weak var randomHighlight: UIView?
 
     // Drag to select
     private var selectPan: UIPanGestureRecognizer!
@@ -190,7 +190,7 @@ final class PhotoGridViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         registerWithTabBar()
-        if pendingRandomTarget != nil { view.setNeedsLayout() }
+        if jumpAfterLayout != nil { view.setNeedsLayout() }
     }
 
     /// iOS 26's tab bar shrinks while the tab's main scroll view scrolls (and fades its
@@ -210,14 +210,6 @@ final class PhotoGridViewController: UIViewController {
 
     private var scrubberTop: NSLayoutConstraint?
     private var scrubberBottom: NSLayoutConstraint?
-
-    /// A programmatic offset can produce didScroll even during a user's deceleration.
-    private func updateViewport(_ change: () -> Void) {
-        let previous = changingViewport
-        changingViewport = true
-        change()
-        changingViewport = previous
-    }
 
     private func applyInsets() {
         guard isViewLoaded else { return }
@@ -305,7 +297,7 @@ final class PhotoGridViewController: UIViewController {
                 }
             }
         }
-        landPendingRandomJump()
+        revealPendingJump()
         reportScroll()
     }
 
@@ -313,11 +305,9 @@ final class PhotoGridViewController: UIViewController {
         let anchor = captureAnchor()
         super.viewWillTransition(to: size, with: coordinator)
         coordinator.animate { _ in
-            self.updateViewport {
-                self.collectionView.collectionViewLayout.invalidateLayout()
-                self.collectionView.layoutIfNeeded()
-                self.restore(anchor)
-            }
+            self.collectionView.collectionViewLayout.invalidateLayout()
+            self.collectionView.layoutIfNeeded()
+            self.restore(anchor)
         }
     }
 
@@ -343,11 +333,6 @@ final class PhotoGridViewController: UIViewController {
             items = newItems
             return
         }
-        changingViewport = true
-        defer {
-            changingViewport = false
-            if pendingRandomTarget != nil { view.setNeedsLayout() }
-        }
         let wasAtBottom = isNearBottom
         let anchor = items.isEmpty ? nil : captureAnchor()
         if !didInitialScroll, onScrollInfo != nil { LaunchTiming.mark("apply") }
@@ -367,8 +352,8 @@ final class PhotoGridViewController: UIViewController {
                     LaunchTiming.firstGridShown(items: items.count)
                 }
             }
-        } else if !restore(anchor), wasAtBottom {
-            scrollToBottom()
+        } else {
+            restore(anchor)
         }
         reportScroll()
         loadVisibleTilesIfIdle()
@@ -398,13 +383,11 @@ final class PhotoGridViewController: UIViewController {
         return Anchor(id: items[index].id, viewY: frame.minY - collectionView.contentOffset.y)
     }
 
-    @discardableResult
-    private func restore(_ anchor: Anchor?) -> Bool {
-        guard let anchor, let index = items.firstIndex(where: { $0.id == anchor.id }) else { return false }
+    private func restore(_ anchor: Anchor?) {
+        guard let anchor, let index = items.firstIndex(where: { $0.id == anchor.id }) else { return }
         let frame = gridLayout.frame(forItemAt: index)
         let offset = gridLayout.clampedOffset(placing: frame.origin, atViewY: anchor.viewY, in: collectionView)
         collectionView.setContentOffset(offset, animated: false)
-        return true
     }
 
     // MARK: Scrubbing and date header
@@ -442,7 +425,6 @@ final class PhotoGridViewController: UIViewController {
         ).clamped(to: 0..<items.count)
         var range: ClosedRange<Date>?
         if !visible.isEmpty {
-            // Added order need not be capture-date order, even within a single row.
             var low = items[visible.lowerBound].date, high = low
             for index in visible {
                 let date = items[index].date
@@ -479,80 +461,42 @@ final class PhotoGridViewController: UIViewController {
         let relativeY = min(max((center.y - frame.minY) / max(frame.height, 1), 0), 1)
         let pinch = Pinch(startSide: gridLayout.itemSide, anchorIndex: index, anchorRelativeY: relativeY,
                           fingerY: collectionView.bounds.height / 2, effectiveSide: gridLayout.itemSide)
-        updateViewport { switchLevel(to: GridLevels.columns[next], pinch: pinch) }
+        switchLevel(to: GridLevels.columns[next], pinch: pinch)
         onColumnsChanged?(columns)
         reportScroll()
         loadVisibleTilesIfIdle()
     }
 
-    /// Remember even a suppressed sequence: ending selection or consuming a date
-    /// command must not revive a random jump from the same SwiftUI update.
-    func setRandomTarget(_ target: LibraryRandomTarget?, allowed: Bool) {
-        if let target, latestRandomSequence.map({ $0 < target.sequence }) ?? true {
-            latestRandomSequence = target.sequence
-            pendingRandomTarget = target
-            randomHighlight?.removeFromSuperview()
-            viewIfLoaded?.setNeedsLayout()
-        }
-        if target == nil || !allowed {
-            pendingRandomTarget = nil
-            randomHighlight?.removeFromSuperview()
-        }
-    }
-
-    private func landPendingRandomJump() {
-        guard let target = pendingRandomTarget, target.version == version, !isSelecting,
-              !changingViewport, !isZooming, didInitialScroll, view.window != nil else { return }
-        guard items.indices.contains(target.index), items[target.index].id == target.assetID else {
-            pendingRandomTarget = nil
-            return
-        }
+    private func revealPendingJump() {
+        guard let jump = jumpAfterLayout, !isZooming, view.window != nil else { return }
+        guard !isSelecting, !items.isEmpty else { jumpAfterLayout = nil; return }
         let insets = collectionView.adjustedContentInset
         let visibleHeight = collectionView.bounds.height - insets.top - insets.bottom
-        guard visibleHeight > 0, collectionView.bounds.width > 0 else { return }
-        changingViewport = true
-        defer { changingViewport = false }
-        collectionView.layoutIfNeeded()
-        guard gridLayout.metrics.itemCount == items.count, gridLayout.metrics.width == collectionView.bounds.width else { return }
+        guard didInitialScroll, visibleHeight > 0, collectionView.bounds.width > 0 else { return }
 
-        pendingRandomTarget = nil
-        let frame = gridLayout.frame(forItemAt: target.index)
+        jumpAfterLayout = nil
+        guard let index = jump.resolve(in: items) else { return }
+        collectionView.layoutIfNeeded()
+        let frame = gridLayout.frame(forItemAt: index)
         let offset = gridLayout.clampedOffset(placing: CGPoint(x: frame.midX, y: frame.midY),
                                               atViewY: insets.top + visibleHeight / 2, in: collectionView)
         collectionView.setContentOffset(offset, animated: false)
         collectionView.layoutIfNeeded()
-        let path = IndexPath(item: target.index, section: 0)
-        if let cell = collectionView.cellForItem(at: path) as? PhotoGridCell, cell.assetID == target.assetID {
-            highlightRandomTile(cell)
+        let path = IndexPath(item: index, section: 0)
+        if let cell = collectionView.cellForItem(at: path) as? PhotoGridCell, cell.assetID == jump.assetID {
+            cell.flashForJump()
+            if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .layoutChanged, argument: cell) }
         }
-        loadVisibleTilesIfIdle()
-    }
-
-    /// Distinguishes the exact tile even if all matches already fit on screen.
-    private func highlightRandomTile(_ cell: PhotoGridCell) {
-        let highlight = UIView(frame: cell.contentView.bounds)
-        highlight.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        highlight.isUserInteractionEnabled = false
-        highlight.backgroundColor = UIColor.systemYellow.withAlphaComponent(0.16)
-        highlight.layer.borderColor = UIColor.systemYellow.cgColor
-        highlight.layer.borderWidth = 3
-        cell.contentView.addSubview(highlight)
-        randomHighlight = highlight
-        UIView.animate(withDuration: 0.35, delay: 0.8, options: [.allowUserInteraction]) {
-            highlight.alpha = 0
-        } completion: { _ in
-            highlight.removeFromSuperview()
-        }
-        if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .layoutChanged, argument: cell) }
     }
 
     /// Years/Months › a month: shows the first photo on or after `date` near the top.
     func scroll(to date: Date) {
+        jumpAfterLayout = nil
         guard !items.isEmpty else { return }
         let index = items.firstIndex { $0.date >= date } ?? items.count - 1
         let frame = gridLayout.frame(forItemAt: index)
         let offset = gridLayout.clampedOffset(placing: frame.origin, atViewY: contentInsets.top + 8, in: collectionView)
-        updateViewport { collectionView.setContentOffset(offset, animated: false) }
+        collectionView.setContentOffset(offset, animated: false)
         reportScroll()
         loadVisibleTilesIfIdle()
     }
@@ -724,7 +668,7 @@ final class PhotoGridViewController: UIViewController {
             deferredItems = nil
             apply(items: deferred.items, version: deferred.version)
         }
-        if pendingRandomTarget != nil { view.setNeedsLayout() }
+        if jumpAfterLayout != nil { view.setNeedsLayout() }
         reportScroll()
         loadVisibleTilesIfIdle()
     }
@@ -795,10 +739,6 @@ extension PhotoGridViewController: UICollectionViewDataSource, UICollectionViewD
         cell.contentView.alpha = item.id == hiddenTileID ? 0 : 1
         cell.setDisplay(aspectFit: aspectRatioGrid, selectable: isSelecting, selected: isSelecting && isSelected(item.id))
         return cell
-    }
-
-    func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
-        if randomHighlight?.superview === cell.contentView { randomHighlight?.removeFromSuperview() }
     }
 
     func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
@@ -909,9 +849,8 @@ extension PhotoGridViewController: UICollectionViewDataSource, UICollectionViewD
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        let browsing = scrollView.isDragging || scrollView.isDecelerating || scrubber.isDragging
         reportScroll(userScrolled: scrollView.isDragging)
-        guard browsing else { return }
+        guard scrollView.isDragging || scrollView.isDecelerating || scrubber.isDragging else { return }
         scrubber.scrollPositionChanged(fraction: scrollFraction)
     }
 }
@@ -928,10 +867,8 @@ extension PhotoGridViewController: ViewerTransitionSource {
             if !visible.contains(frame) {
                 // Centre the tile of the photo being closed.
                 let offset = gridLayout.clampedOffset(placing: CGPoint(x: 0, y: frame.midY), atViewY: collectionView.bounds.height / 2, in: collectionView)
-                updateViewport {
-                    collectionView.setContentOffset(offset, animated: false)
-                    collectionView.layoutIfNeeded()
-                }
+                collectionView.setContentOffset(offset, animated: false)
+                collectionView.layoutIfNeeded()
                 reportScroll()
             }
         }

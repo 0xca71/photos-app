@@ -8,7 +8,6 @@ struct LibraryHeader: View {
     /// The server can't be reached (shown like iCloud's "Syncing Paused").
     let syncPaused: Bool
     let randomJump: () -> Void
-    let canRandomJump: Bool
     let selectionMenu: () -> SelectionMenu
     @State private var showsPausedAlert = false
 
@@ -120,10 +119,8 @@ struct LibraryHeader: View {
         Menu {
             if !ui.isSelecting {
                 Section {
-                    Button(action: randomJump) {
-                        Label("Random Jump", systemImage: "shuffle")
-                    }
-                    .disabled(!canRandomJump)
+                    Button("Random Jump", systemImage: "shuffle", action: randomJump)
+                        .disabled(itemCount == 0)
                 }
             }
             LibraryFilterMenuContent(ui: ui)
@@ -154,20 +151,20 @@ struct LibraryFilterMenuContent: View {
 
         Section("Filter:") {
             Picker("Filter", selection: $ui.filter) {
-                Label("All Items", systemImage: "square.grid.3x3").tag(CloudTimelineFilter.all)
-                Label("Favourites", systemImage: "heart").tag(CloudTimelineFilter.favourites)
-                Label("Edited", systemImage: "slider.horizontal.3").tag(CloudTimelineFilter.edited)
-                Label("Shared with You", systemImage: "shared.with.you").tag(CloudTimelineFilter.sharedWithYou)
-                Label("Captured by Me", systemImage: "person.fill.viewfinder").tag(CloudTimelineFilter.capturedByMe)
-                Label("Not in an Album", systemImage: "rectangle.stack.slash").tag(CloudTimelineFilter.notInAlbum)
+                Label("All Items", systemImage: "square.grid.3x3").tag(LibraryFilter.all)
+                Label("Favourites", systemImage: "heart").tag(LibraryFilter.favourites)
+                Label("Edited", systemImage: "slider.horizontal.3").tag(LibraryFilter.edited)
+                Label("Shared with You", systemImage: "shared.with.you").tag(LibraryFilter.sharedWithYou)
+                Label("Captured by Me", systemImage: "person.fill.viewfinder").tag(LibraryFilter.capturedByMe)
+                Label("Not in an Album", systemImage: "rectangle.stack.slash").tag(LibraryFilter.notInAlbum)
             }
             .pickerStyle(.inline)
 
             Menu {
                 Picker("Media Types", selection: $ui.filter) {
-                    Label("Photos", systemImage: "photo").tag(CloudTimelineFilter.photos)
-                    Label("Videos", systemImage: "video").tag(CloudTimelineFilter.videos)
-                    Label("Screenshots", systemImage: "camera.viewfinder").tag(CloudTimelineFilter.screenshots)
+                    Label("Photos", systemImage: "photo").tag(LibraryFilter.photos)
+                    Label("Videos", systemImage: "video").tag(LibraryFilter.videos)
+                    Label("Screenshots", systemImage: "camera.viewfinder").tag(LibraryFilter.screenshots)
                 }
                 .pickerStyle(.inline)
             } label: {
