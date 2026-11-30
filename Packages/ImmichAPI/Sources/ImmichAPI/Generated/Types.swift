@@ -90,6 +90,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /assets/{id}/address`.
     /// - Remark: Generated from `#/paths//assets/{id}/address/post(ensureAssetAddress)`.
     func ensureAssetAddress(_ input: Operations.EnsureAssetAddress.Input) async throws -> Operations.EnsureAssetAddress.Output
+    /// Save a client-rendered image to a new or original file
+    ///
+    /// - Remark: HTTP `POST /assets/{id}/edit-save/file`.
+    /// - Remark: Generated from `#/paths//assets/{id}/edit-save/file/post(saveAssetEditFile)`.
+    func saveAssetEditFile(_ input: Operations.SaveAssetEditFile.Input) async throws -> Operations.SaveAssetEditFile.Output
+    /// Get an image file save operation
+    ///
+    /// - Remark: HTTP `GET /assets/{id}/edit-save/{operationId}`.
+    /// - Remark: Generated from `#/paths//assets/{id}/edit-save/{operationId}/get(getAssetEditSave)`.
+    func getAssetEditSave(_ input: Operations.GetAssetEditSave.Input) async throws -> Operations.GetAssetEditSave.Output
     /// Download original asset
     ///
     /// Downloads the original file of the specified asset.
@@ -523,6 +533,34 @@ extension APIProtocol {
         headers: Operations.EnsureAssetAddress.Input.Headers = .init()
     ) async throws -> Operations.EnsureAssetAddress.Output {
         try await ensureAssetAddress(Operations.EnsureAssetAddress.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Save a client-rendered image to a new or original file
+    ///
+    /// - Remark: HTTP `POST /assets/{id}/edit-save/file`.
+    /// - Remark: Generated from `#/paths//assets/{id}/edit-save/file/post(saveAssetEditFile)`.
+    public func saveAssetEditFile(
+        path: Operations.SaveAssetEditFile.Input.Path,
+        headers: Operations.SaveAssetEditFile.Input.Headers = .init(),
+        body: Operations.SaveAssetEditFile.Input.Body
+    ) async throws -> Operations.SaveAssetEditFile.Output {
+        try await saveAssetEditFile(Operations.SaveAssetEditFile.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Get an image file save operation
+    ///
+    /// - Remark: HTTP `GET /assets/{id}/edit-save/{operationId}`.
+    /// - Remark: Generated from `#/paths//assets/{id}/edit-save/{operationId}/get(getAssetEditSave)`.
+    public func getAssetEditSave(
+        path: Operations.GetAssetEditSave.Input.Path,
+        headers: Operations.GetAssetEditSave.Input.Headers = .init()
+    ) async throws -> Operations.GetAssetEditSave.Output {
+        try await getAssetEditSave(Operations.GetAssetEditSave.Input(
             path: path,
             headers: headers
         ))

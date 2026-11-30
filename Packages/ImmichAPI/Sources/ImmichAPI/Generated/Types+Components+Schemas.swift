@@ -446,6 +446,120 @@ extension Components {
                 case reason
             }
         }
+        /// - Remark: Generated from `#/components/schemas/AssetEditSaveFileCreateDto`.
+        @frozen public enum AssetEditSaveFileCreateDto: Sendable, Hashable {
+            /// - Remark: Generated from `#/components/schemas/AssetEditSaveFileCreateDto/expectedVersion`.
+            public struct ExpectedVersionPayload: Sendable, Hashable {
+                public var body: OpenAPIRuntime.HTTPBody
+                /// Creates a new `ExpectedVersionPayload`.
+                ///
+                /// - Parameters:
+                ///   - body:
+                public init(body: OpenAPIRuntime.HTTPBody) {
+                    self.body = body
+                }
+            }
+            case expectedVersion(OpenAPIRuntime.MultipartPart<Components.Schemas.AssetEditSaveFileCreateDto.ExpectedVersionPayload>)
+            /// - Remark: Generated from `#/components/schemas/AssetEditSaveFileCreateDto/file`.
+            public struct FilePayload: Sendable, Hashable {
+                public var body: OpenAPIRuntime.HTTPBody
+                /// Creates a new `FilePayload`.
+                ///
+                /// - Parameters:
+                ///   - body:
+                public init(body: OpenAPIRuntime.HTTPBody) {
+                    self.body = body
+                }
+            }
+            case file(OpenAPIRuntime.MultipartPart<Components.Schemas.AssetEditSaveFileCreateDto.FilePayload>)
+            /// - Remark: Generated from `#/components/schemas/AssetEditSaveFileCreateDto/idempotencyKey`.
+            public struct IdempotencyKeyPayload: Sendable, Hashable {
+                public var body: OpenAPIRuntime.HTTPBody
+                /// Creates a new `IdempotencyKeyPayload`.
+                ///
+                /// - Parameters:
+                ///   - body:
+                public init(body: OpenAPIRuntime.HTTPBody) {
+                    self.body = body
+                }
+            }
+            case idempotencyKey(OpenAPIRuntime.MultipartPart<Components.Schemas.AssetEditSaveFileCreateDto.IdempotencyKeyPayload>)
+            /// - Remark: Generated from `#/components/schemas/AssetEditSaveFileCreateDto/mode`.
+            public struct ModePayload: Sendable, Hashable {
+                public var body: OpenAPIRuntime.HTTPBody
+                /// Creates a new `ModePayload`.
+                ///
+                /// - Parameters:
+                ///   - body:
+                public init(body: OpenAPIRuntime.HTTPBody) {
+                    self.body = body
+                }
+            }
+            case mode(OpenAPIRuntime.MultipartPart<Components.Schemas.AssetEditSaveFileCreateDto.ModePayload>)
+            case undocumented(OpenAPIRuntime.MultipartRawPart)
+        }
+        /// - Remark: Generated from `#/components/schemas/AssetEditSaveMode`.
+        @frozen public enum AssetEditSaveMode: String, Codable, Hashable, Sendable, CaseIterable {
+            case copy = "copy"
+            case overwrite = "overwrite"
+        }
+        /// - Remark: Generated from `#/components/schemas/AssetEditSaveResponseDto`.
+        public struct AssetEditSaveResponseDto: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AssetEditSaveResponseDto/assetId`.
+            public var assetId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AssetEditSaveResponseDto/error`.
+            public var error: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/AssetEditSaveResponseDto/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AssetEditSaveResponseDto/mode`.
+            public var mode: Components.Schemas.AssetEditSaveMode
+            /// - Remark: Generated from `#/components/schemas/AssetEditSaveResponseDto/resultAssetId`.
+            public var resultAssetId: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/AssetEditSaveResponseDto/status`.
+            public var status: Components.Schemas.AssetEditSaveStatus
+            /// Creates a new `AssetEditSaveResponseDto`.
+            ///
+            /// - Parameters:
+            ///   - assetId:
+            ///   - error:
+            ///   - id:
+            ///   - mode:
+            ///   - resultAssetId:
+            ///   - status:
+            public init(
+                assetId: Swift.String,
+                error: Swift.String? = nil,
+                id: Swift.String,
+                mode: Components.Schemas.AssetEditSaveMode,
+                resultAssetId: Swift.String? = nil,
+                status: Components.Schemas.AssetEditSaveStatus
+            ) {
+                self.assetId = assetId
+                self.error = error
+                self.id = id
+                self.mode = mode
+                self.resultAssetId = resultAssetId
+                self.status = status
+            }
+            public enum CodingKeys: String, CodingKey {
+                case assetId
+                case error
+                case id
+                case mode
+                case resultAssetId
+                case status
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AssetEditSaveStatus`.
+        @frozen public enum AssetEditSaveStatus: String, Codable, Hashable, Sendable, CaseIterable {
+            case queued = "queued"
+            case rendering = "rendering"
+            case publishing = "publishing"
+            case processing = "processing"
+            case completed = "completed"
+            case failed = "failed"
+            case conflict = "conflict"
+        }
         /// - Remark: Generated from `#/components/schemas/AssetMediaCreateDto`.
         @frozen public enum AssetMediaCreateDto: Sendable, Hashable {
             /// - Remark: Generated from `#/components/schemas/AssetMediaCreateDto/assetData`.

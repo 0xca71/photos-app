@@ -198,6 +198,14 @@ public final class LibrarySession {
         syncNow(fromScratch: false)
     }
 
+    /// Records the remote id for a PhotoKit edit that was uploaded in the foreground. This is
+    /// intentionally done after PhotoKit commits the same rendered bytes, so Backup will not
+    /// queue the changed local modification as a stacked replacement.
+    public func markLocalEditSaved(localID: String, remoteID: String) async {
+        let modifiedAt = PHAsset.fetchAssets(withLocalIdentifiers: [localID], options: nil).firstObject?.modificationDate
+        await backup?.markEditSaved(localID: localID, modifiedAt: modifiedAt, remoteID: remoteID)
+    }
+
     private func syncNow(fromScratch: Bool) {
         guard syncTask == nil, let connection, !needsSignIn else { return }
         lastSyncStarted = .now

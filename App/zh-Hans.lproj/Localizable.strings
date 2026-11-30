@@ -119,6 +119,11 @@
 "Create Shared Album Link" = "创建共享相册链接";
 "Creating" = "正在生成";
 "Crop" = "裁剪";
+"Overwrite Original" = "覆盖原图";
+"Save as New" = "另存新档";
+"Saving crop…" = "正在保存裁剪…";
+"Original replaced" = "原图已替换";
+"Saved as new photo" = "已另存为新照片";
 "Current" = "当前";
 "DRAMATIC" = "反差色";
 "DRAMATIC COOL" = "反差冷色";

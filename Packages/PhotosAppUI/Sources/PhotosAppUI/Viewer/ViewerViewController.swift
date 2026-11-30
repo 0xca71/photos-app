@@ -485,7 +485,10 @@ final class ViewerViewController: UIViewController {
         bottomBar.setFavorite(item.isFavorite)
         bottomBar.setChangeable(!isShared(item))
         bottomBar.setInfoShown(infoStop != .hidden)
-        topBar.menuButton.menu = moreMenu(for: item)
+        let quickCrop = canQuickCrop(item) && currentPage?.zoomView.isZoomed == true
+        topBar.menuButton.setSymbol(quickCrop ? "crop" : "ellipsis")
+        topBar.menuButton.accessibilityLabel = quickCrop ? String(localized: "Crop") : String(localized: "More")
+        topBar.menuButton.menu = quickCrop ? cropMenu(for: item) : moreMenu(for: item)
         liveBadge.isHidden = !item.isLivePhoto
         liveBadge.set(off: LivePhotoSettings.isOff(item.id))
         // Portrait photos on this iPhone can be seen without their background blur.
@@ -499,6 +502,40 @@ final class ViewerViewController: UIViewController {
     /// In a library someone else shares with the signed-in user.
     private func isShared(_ item: TimelineItem) -> Bool {
         item.isRemote && !item.ownerID.isEmpty && item.ownerID != session.account.userID
+    }
+
+    private func canQuickCrop(_ item: TimelineItem) -> Bool {
+        !item.isVideo && !item.isLivePhoto && !isShared(item)
+    }
+
+    private func cropMenu(for item: TimelineItem) -> UIMenu {
+        let overwrite = UIAction(title: String(localized: "Overwrite Original"), image: UIImage(systemName: "arrow.triangle.2.circlepath")) { [weak self] _ in
+            self?.quickCrop(item: item, mode: .overwrite)
+        }
+        let copy = UIAction(title: String(localized: "Save as New"), image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in
+            self?.quickCrop(item: item, mode: .copy)
+        }
+        return UIMenu(title: String(localized: "Crop"), children: [overwrite, copy])
+    }
+
+    private func quickCrop(item: TimelineItem, mode: CloudEditSaveMode) {
+        guard canQuickCrop(item), let page = currentPage, page.item?.id == item.id else { return }
+        let crop = page.zoomView.visibleCropRect()
+        guard crop.width > 0.01, crop.height > 0.01 else { return }
+        banner.show(String(localized: "Saving crop…"), duration: 600)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try await EditSaver.saveQuickCrop(item: item, crop: crop, mode: mode, session: session)
+                banner.show(mode == .overwrite ? String(localized: "Original replaced") : String(localized: "Saved as new photo"))
+                let path = IndexPath(item: currentIndex, section: 0)
+                UIView.performWithoutAnimation { collectionView.reloadItems(at: [path]) }
+                DispatchQueue.main.async { self.settleOnCurrentPage() }
+            } catch {
+                banner.hide()
+                showError(error)
+            }
+        }
     }
 
     /// The ··· menu: Copy · Duplicate · Hide on top, then Start Slideshow, Add To ▸ and Adjust Info ▸.
@@ -1265,6 +1302,10 @@ extension ViewerViewController: UICollectionViewDataSource, UICollectionViewDele
         cell.onVideoChange = { [weak self, weak cell] in
             guard let self, let cell, cell === self.currentPage else { return }
             self.updateVideoControls()
+        }
+        cell.onZoomChanged = { [weak self, weak cell] _ in
+            guard let self, let cell, cell === self.currentPage else { return }
+            self.updateChrome()
         }
         cell.onSingleTap = { [weak self] in
             guard let self else { return }

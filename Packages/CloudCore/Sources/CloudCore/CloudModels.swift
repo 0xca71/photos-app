@@ -266,6 +266,39 @@ public struct CloudUploadResult: Sendable, Equatable {
     }
 }
 
+public enum CloudEditSaveMode: String, Sendable, Equatable {
+    case copy
+    case overwrite
+}
+
+public enum CloudEditSaveStatus: String, Sendable, Equatable {
+    case queued
+    case rendering
+    case publishing
+    case processing
+    case completed
+    case failed
+    case conflict
+}
+
+public struct CloudEditSaveOperation: Sendable, Equatable {
+    public let id: String
+    public let assetID: String
+    public let resultAssetID: String?
+    public let mode: CloudEditSaveMode
+    public let status: CloudEditSaveStatus
+    public let error: String?
+
+    public init(id: String, assetID: String, resultAssetID: String?, mode: CloudEditSaveMode, status: CloudEditSaveStatus, error: String?) {
+        self.id = id
+        self.assetID = assetID
+        self.resultAssetID = resultAssetID
+        self.mode = mode
+        self.status = status
+        self.error = error
+    }
+}
+
 /// The answer to "do you already have this file?" (by checksum), per item.
 public struct CloudExistingAsset: Sendable, Equatable {
     /// The caller's id for the item (e.g. the phone's local identifier).

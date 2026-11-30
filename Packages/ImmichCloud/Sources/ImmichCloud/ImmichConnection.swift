@@ -93,6 +93,55 @@ struct ImmichConnection: CloudConnection, CloudTimelineBrowsing {
     func ensureAssetAddress(assetID: String) async throws -> String? { try await client.ensureAssetAddress(assetID: assetID) }
     func stack(assetIDs: [String]) async throws { try await client.stack(assetIDs: assetIDs) }
 
+    // MARK: Rendered image edits
+
+    func saveRenderedEdit(
+        fileURL: URL,
+        fileName: String,
+        assetID: String,
+        mode: CloudEditSaveMode,
+        expectedVersion: Date,
+        idempotencyKey: String
+    ) async throws -> CloudEditSaveOperation {
+        let result = try await client.saveRenderedEdit(
+            at: fileURL,
+            fileName: fileName,
+            assetID: assetID,
+            mode: mode,
+            expectedVersion: expectedVersion,
+            idempotencyKey: idempotencyKey
+        )
+        return CloudEditSaveOperation(
+            id: result.operationID,
+            assetID: result.assetID,
+            resultAssetID: result.resultAssetID,
+            mode: result.mode,
+            status: result.status,
+            error: result.error
+        )
+    }
+
+    func renderedEditOperation(assetID: String, operationID: String) async throws -> CloudEditSaveOperation {
+        let result = try await client.renderedEditOperation(assetID: assetID, operationID: operationID)
+        return CloudEditSaveOperation(
+            id: result.operationID,
+            assetID: result.assetID,
+            resultAssetID: result.resultAssetID,
+            mode: result.mode,
+            status: result.status,
+            error: result.error
+        )
+    }
+
+    func assetVersion(assetID: String) async throws -> Date {
+        switch try await client.getAssetInfo(path: .init(id: assetID)) {
+        case .ok(let response):
+            return try response.body.json.updatedAt
+        case .undocumented(let status, let payload):
+            throw await APIError.from(statusCode: status, payload: payload, operation: "read the asset version")
+        }
+    }
+
     // MARK: Albums, memories, search, sharing
 
     func albums(shared: Bool) async throws -> [CloudAlbum] { try await client.albums(shared: shared) }
