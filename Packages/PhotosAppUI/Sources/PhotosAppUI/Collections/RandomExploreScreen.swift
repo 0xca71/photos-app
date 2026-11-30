@@ -76,30 +76,10 @@ struct RandomExploreScreen: View {
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("Random Explore")
-                        .font(.system(size: 34, weight: .bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                    Spacer(minLength: 8)
-                    Button { showsFilters = true } label: {
-                        Image(systemName: "line.3.horizontal.decrease.circle")
-                            .font(.system(size: 20, weight: .semibold))
-                            .frame(width: 40, height: 40)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Filters")
-                    .glassSurface(Circle())
-                    Button { Task { await model.shuffle() } } label: {
-                        Image(systemName: "shuffle")
-                            .font(.system(size: 19, weight: .semibold))
-                            .frame(width: 40, height: 40)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(model.isLoading)
-                    .accessibilityLabel("Shuffle")
-                    .glassSurface(Circle())
-                }
+                Text("Random Explore")
+                    .font(.system(size: 34, weight: .bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
                 Text(summary)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.white.opacity(0.88))
@@ -107,13 +87,24 @@ struct RandomExploreScreen: View {
             }
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.25), radius: 6, y: 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.bottom, 12)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { headerBottom = $0 }
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { safeBottom = $0 }
+        .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Filters", systemImage: "line.3.horizontal.decrease.circle") { showsFilters = true }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Shuffle", systemImage: "shuffle") { Task { await model.shuffle() } }
+                    .disabled(model.isLoading)
+            }
+        }
         .sheet(isPresented: $showsFilters) {
             RandomExploreFiltersView(model: model, albums: albums)
                 .presentationDetents([.medium, .large])

@@ -82,9 +82,6 @@ struct SelectionMenu: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 19, weight: .medium))
-                .frame(width: 48, height: 48)
-                .contentShape(Rectangle())
         }
         .disabled(ui.selection.isEmpty)
         .accessibilityLabel("More")

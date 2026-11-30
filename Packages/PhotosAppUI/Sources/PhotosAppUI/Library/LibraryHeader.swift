@@ -1,9 +1,7 @@
 import CloudCore
 import SwiftUI
 
-/// The top of the Library: large white "Library" over a dark blurred
-/// band, a subtitle (visible dates, "N Items", or "Syncing Paused ›"), and the
-/// filter menu and Select button (in select mode: filter + ··· and ✕).
+/// The subtitle sits over the grid; the fixed title and actions live in the navigation bar.
 struct LibraryHeader: View {
     @Bindable var ui: LibraryUIState
     let itemCount: Int
@@ -11,27 +9,39 @@ struct LibraryHeader: View {
     let syncPaused: Bool
     let randomJump: () -> Void
     let canRandomJump: Bool
-    let selectionMenu: () -> AnyView
+    let selectionMenu: () -> SelectionMenu
     @State private var showsPausedAlert = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .center, spacing: 12) {
-                Text("Library")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
+        subtitle
+            .frame(height: 24, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 14)
+            .shadow(color: .black.opacity(0.25), radius: 6, y: 1)
+            .toolbarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                if #available(iOS 26.0, *) {
+                    leadingTitle.sharedBackgroundVisibility(.hidden)
+                } else {
+                    leadingTitle
+                }
                 trailingControls
             }
-            subtitle
-                .frame(height: 24, alignment: .leading)
-        }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 14)
-        .shadow(color: .black.opacity(0.25), radius: 6, y: 1)
-        .alert("Syncing with Cloud Paused", isPresented: $showsPausedAlert) {
-            Button("OK", role: .cancel) {}
+            .alert("Syncing with Cloud Paused", isPresented: $showsPausedAlert) {
+                Button("OK", role: .cancel) {}
+            }
+    }
+
+    private var leadingTitle: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Text("Library")
+                .font(.largeTitle.bold())
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .accessibilityAddTraits(.isHeader)
         }
     }
 
@@ -83,44 +93,27 @@ struct LibraryHeader: View {
 
     // MARK: Top-right controls
 
-    @ViewBuilder
-    private var trailingControls: some View {
-        GlassGroup(spacing: 10) {
-            HStack(spacing: 10) {
-                if ui.isSelecting {
-                    HStack(spacing: 0) {
-                        filterMenu.frame(width: 50, height: 48)
-                        selectionMenu().frame(width: 50, height: 48)
-                    }
-                    .glassSurface(Capsule(), style: .dark)
-                    Button {
-                        withAnimation(.snappy) { ui.endSelecting() }
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 19, weight: .medium))
-                            .frame(width: 48, height: 48)
-                    }
-                    .buttonStyle(.plain)
-                    .glassSurface(Circle(), style: .dark)
-                    .accessibilityLabel("Done Selecting")
-                } else {
-                    filterMenu
-                        .frame(width: 48, height: 48)
-                        .glassSurface(Circle(), style: .dark)
-                    Button {
-                        withAnimation(.snappy) { ui.isSelecting = true }
-                    } label: {
-                        Text("Select")
-                            .font(.system(size: 17, weight: .semibold))
-                            .padding(.horizontal, 20)
-                            .frame(height: 48)
-                    }
-                    .buttonStyle(.plain)
-                    .glassSurface(Capsule(), style: .dark)
+    @ToolbarContentBuilder
+    private var trailingControls: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) { filterMenu }
+        if ui.isSelecting {
+            ToolbarItem(placement: .topBarTrailing) { selectionMenu() }
+        }
+        if #available(iOS 26.0, *) {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            if ui.isSelecting {
+                Button {
+                    withAnimation(.snappy) { ui.endSelecting() }
+                } label: {
+                    Image(systemName: "xmark")
                 }
+                .accessibilityLabel("Done Selecting")
+            } else {
+                Button("Select") { withAnimation(.snappy) { ui.isSelecting = true } }
             }
         }
-        .foregroundStyle(.white)
     }
 
     private var filterMenu: some View {
@@ -136,9 +129,6 @@ struct LibraryHeader: View {
             LibraryFilterMenuContent(ui: ui)
         } label: {
             Image(systemName: ui.isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
-                .font(.system(size: 19, weight: .medium))
-                .frame(width: 48, height: 48)
-                .contentShape(Rectangle())
         }
         .accessibilityLabel("Filter and Sort")
     }

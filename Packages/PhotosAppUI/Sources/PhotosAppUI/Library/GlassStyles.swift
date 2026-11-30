@@ -1,27 +1,14 @@
 import SwiftUI
 import UIKit
 
-enum GlassStyle {
-    case regular
-    case clear
-    case dark
-}
-
 /// Liquid Glass in SwiftUI (iOS 26), with a material fallback on earlier versions.
 extension View {
     @ViewBuilder
-    func glassSurface<S: Shape>(_ shape: S, interactive: Bool = true, style: GlassStyle = .regular) -> some View {
+    func glassSurface<S: Shape>(_ shape: S, interactive: Bool = true) -> some View {
         if #available(iOS 26.0, *) {
-            let glass: SwiftUI.Glass = switch style {
-            case .regular: .regular
-            // Clearer glass: more of the photos show through.
-            case .clear: .clear.tint(Color(.systemBackground).opacity(0.18))
-            // Clear glass with a dark tint, for buttons over the dark Library band.
-            case .dark: .clear.tint(.black.opacity(0.28))
-            }
-            self.glassEffect(interactive ? glass.interactive() : glass, in: shape)
+            self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
         } else {
-            self.background(style == .dark ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(.regularMaterial), in: shape)
+            self.background(.regularMaterial, in: shape)
         }
     }
 }
@@ -40,8 +27,26 @@ struct GlassGroup<Content: View>: View {
     }
 }
 
-/// A dark band at the top of a screen, blurred more at the very top and fading out
-/// downwards, so white titles read over photos (the Library header).
+/// A single gradient behind the Library's status bar, toolbar and subtitle.
+struct LibraryTopScrim: View {
+    let height: CGFloat
+
+    var body: some View {
+        LinearGradient(stops: [
+            .init(color: .black.opacity(0.76), location: 0),
+            .init(color: .black.opacity(0.58), location: 0.56),
+            .init(color: .black.opacity(0), location: 1),
+        ], startPoint: .top, endPoint: .bottom)
+        .frame(height: height)
+        // Expand the container, not just the gradient, to anchor it at the top of the window.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea(.container, edges: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Blurred header backdrop used by collection destinations and Random Explore.
 struct TopScrim: View {
     var height: CGFloat
 

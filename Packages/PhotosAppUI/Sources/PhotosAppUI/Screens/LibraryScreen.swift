@@ -15,9 +15,11 @@ struct LibraryScreen: View {
         let query = CloudTimelineQuery(userID: session.account.userID, filter: ui.filter,
                                        addedOrder: ui.sort == .added, showScreenshots: ui.options.showScreenshots,
                                        showShared: ui.options.showSharedWithYou)
-        LibraryTimelineView(model: model, session: session, ui: ui, query: query, previousAssetID: $previousAssetID)
-            .id(query)
-            .id(session.server)
+        NavigationStack {
+            LibraryTimelineView(model: model, session: session, ui: ui, query: query, previousAssetID: $previousAssetID)
+                .id(query)
+                .id(session.server)
+        }
     }
 }
 
@@ -34,35 +36,47 @@ private struct LibraryTimelineView: View {
     /// The bottom safe area: the tab bar (and its accessory), or just the home indicator.
     @State private var safeBottom: CGFloat = 0
     @State private var timeGroups = TimeGroupCache()
-    @State private var window: CloudTimelineWindow?
-    @State private var useServerWindow = false
-    @State private var version = -2 // Local FilteredTimeline versions are positive; -1 is the grid's initial version.
+    @State private var serverIndex: CloudTimelineIndex?
+    @State private var usesServerIndex = false
     @State private var randomTarget: LibraryRandomTarget?
-    @State private var request: Task<Void, Never>?
+    @State private var jumpFrom: TimeScale?
     @State private var sequence = 0
     @State private var loadError: String?
 
     private var serverGrid: Bool {
-        useServerWindow || (session.photoAccess != .authorized && session.photoAccess != .limited)
+        usesServerIndex || (session.photoAccess != .authorized && session.photoAccess != .limited)
     }
 
     private var snapshot: TimelineSnapshot {
-        if serverGrid { return TimelineSnapshot(items: window?.items ?? [], version: version, isLoaded: window != nil) }
+        if serverGrid {
+            guard let serverIndex else { return TimelineSnapshot() }
+            // One immutable index per view identity. Local snapshots have positive versions.
+            return TimelineSnapshot(items: serverIndex.items, version: -2, isLoaded: true)
+        }
         return filtered.snapshot(for: session.timeline, ui: ui, myUserID: query.userID)
     }
 
+    private var needsIndex: Bool {
+        serverIndex == nil && loadError == nil && session.server != nil && ui.section == .library
+            && (serverGrid || jumpFrom != nil)
+    }
+
     var body: some View {
+        let snapshot = self.snapshot
         ZStack(alignment: .top) {
-            content(snapshot)
-            TopScrim(height: headerBottom + 44)
-                .ignoresSafeArea(edges: .top)
+            if #available(iOS 26.0, *) {
+                content(snapshot).scrollEdgeEffectHidden(for: .top)
+            } else {
+                content(snapshot)
+            }
+            LibraryTopScrim(height: headerBottom + 44)
             LibraryHeader(
                 ui: ui,
-                itemCount: serverGrid ? window?.count ?? snapshot.items.count : snapshot.items.count,
+                itemCount: snapshot.items.count,
                 syncPaused: model.isSyncPaused,
-                randomJump: { browse(.random) },
-                canRandomJump: request == nil && (!serverGrid || window?.count != 0),
-                selectionMenu: { AnyView(SelectionMenu(model: model, session: session, ui: ui, items: snapshot.items)) }
+                randomJump: requestRandomJump,
+                canRandomJump: !needsIndex && session.server != nil && serverIndex?.items.isEmpty != true,
+                selectionMenu: { SelectionMenu(model: model, session: session, ui: ui, items: snapshot.items) }
             )
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.frame(in: .global).maxY
@@ -77,103 +91,65 @@ private struct LibraryTimelineView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { safeBottom = $0 }
-        .onAppear { loadIfNeeded() }
-        .onDisappear { cancelRequest() }
-        .onChange(of: ui.isSelecting) { _, selecting in
-            if selecting { cancelRequest() } else { loadIfNeeded() }
-        }
+        .task(id: needsIndex) { if needsIndex { await loadIndex() } }
+        .onDisappear { cancelJump() }
+        .onChange(of: ui.isSelecting) { _, selecting in if selecting { cancelJump() } }
         .onChange(of: ui.section) { _, section in
-            if section == .library {
-                loadIfNeeded()
-                ui.scrollToBottomRequested = true
-            } else {
-                cancelRequest()
+            if section != .library {
+                cancelJump()
             }
         }
         .onChange(of: ui.timeScale) { _, scale in
-            // A successful jump opens All from Years/Months; keep its pending layout command.
-            if scale == .all && randomTarget?.sequence == sequence { return }
-            cancelRequest()
-            loadIfNeeded()
+            // A jump from Years/Months opens All before its grid can consume the command.
+            if scale != .all || randomTarget == nil { cancelJump() }
         }
-        .onChange(of: ui.scrollTarget) { _, date in if date != nil { cancelRequest() } }
+        .onChange(of: ui.scrollTarget) { _, date in if date != nil { cancelJump() } }
     }
 
-    private enum BrowseAction { case initial, random, older, newer, groups }
-
-    private func cancelRequest() {
-        sequence += 1
-        request?.cancel()
-        request = nil
+    private func cancelJump() {
+        jumpFrom = nil
         randomTarget = nil
     }
 
-    private func loadIfNeeded() {
-        guard serverGrid, session.server != nil, request == nil, !ui.isSelecting, ui.section == .library else { return }
-        if ui.timeScale != .all, window?.hasOlder != false || window?.hasNewer != false { browse(.groups) }
-        else if window == nil { browse(.initial) }
-    }
-
-    private func browse(_ action: BrowseAction) {
-        guard request == nil, !ui.isSelecting, ui.section == .library else { return }
-        sequence += 1
-        let ticket = sequence
-        let scale = ui.timeScale
+    private func loadIndex() async {
         let server = session.server
-        let isCurrent = {
-            !Task.isCancelled && ticket == sequence && !ui.isSelecting && ui.section == .library && ui.timeScale == scale
-                && ui.filter == query.filter && (ui.sort == .added) == query.addedOrder
-                && ui.options.showScreenshots == query.showScreenshots && ui.options.showSharedWithYou == query.showShared
-                && model.session === session && session.server == server
-        }
-        if action == .random { ui.scrollTarget = nil }
-        let reload = loadError != nil
-        loadError = nil
-        request = Task {
-            defer { if ticket == sequence { request = nil } }
-            do {
-                var next: CloudTimelineWindow
-                if let window, !reload { next = window } else {
-                    guard let source = try session.connected() as? any CloudTimelineBrowsing else {
-                        throw CloudError(kind: .transport, message: String(localized: "This server does not support timeline browsing."))
-                    }
-                    next = try await CloudTimelineWindow(source: source, query: query)
-                }
-                guard isCurrent() else { return }
-                let index: Int?
-                switch action {
-                case .random: index = try await next.randomIndex(previousID: previousAssetID)
-                case .groups: try await next.loadAll(); index = nil
-                case .initial, .older, .newer: try await next.extend(older: action != .newer); index = nil
-                }
-                guard isCurrent() else { return }
-                if reload || window?.revision != next.revision { version -= 1 }
-                window = next
-                if let index {
-                    let assetID = next.items[index].id
-                    // Keep an existing merged grid if it contains this verified Gallery target.
-                    // The unsynced Not in an Album filter has no local membership information.
-                    let localIndex = !serverGrid && query.filter != .notInAlbum ? snapshot.items.firstIndex { $0.id == assetID } : nil
-                    if localIndex == nil { useServerWindow = true }
-                    ui.timeScale = .all
-                    previousAssetID = assetID
-                    randomTarget = LibraryRandomTarget(index: localIndex ?? index, assetID: assetID,
-                                                       version: snapshot.version, sequence: ticket)
-                }
-            } catch {
-                guard isCurrent() else { return }
-                loadError = CloudError.message(for: error)
-                if !snapshot.items.isEmpty || !serverGrid { ui.showToast(CloudError.message(for: error)) }
+        do {
+            guard let source = try session.connected() as? any CloudTimelineBrowsing else {
+                throw CloudError(kind: .transport, message: String(localized: "This server does not support timeline browsing."))
             }
+            let index = try await CloudTimelineIndex(source: source, query: query)
+            guard !Task.isCancelled, needsIndex, model.session === session, session.server == server else { return }
+            serverIndex = index
+            if jumpFrom == ui.timeScale, !ui.isSelecting, ui.scrollTarget == nil { jump(in: index) }
+            jumpFrom = nil
+        } catch {
+            guard !Task.isCancelled, needsIndex, model.session === session, session.server == server else { return }
+            loadError = CloudError.message(for: error)
+            jumpFrom = nil
+            if !serverGrid { ui.showToast(CloudError.message(for: error)) }
         }
     }
 
-    private func browseEdges(older: Bool, newer: Bool, version reported: Int) {
-        Task { @MainActor in
-            guard reported == version, serverGrid, let window, request == nil, loadError == nil else { return }
-            if older && window.hasOlder { browse(.older) }
-            else if (newer || older && !window.hasOlder) && window.hasNewer { browse(.newer) }
+    private func requestRandomJump() {
+        ui.scrollTarget = nil
+        if let serverIndex {
+            jump(in: serverIndex)
+        } else {
+            loadError = nil
+            jumpFrom = ui.timeScale
         }
+    }
+
+    private func jump(in index: CloudTimelineIndex) {
+        guard let position = index.randomIndex(previousID: previousAssetID) else { return }
+        let id = index.items[position].id
+        // Prefer the merged grid; album membership is only authoritative on the server.
+        let local = !serverGrid && query.filter != .notInAlbum ? snapshot.items.firstIndex { $0.id == id } : nil
+        if local == nil { usesServerIndex = true }
+        sequence += 1
+        previousAssetID = id
+        randomTarget = LibraryRandomTarget(index: local ?? position, assetID: id, version: snapshot.version, sequence: sequence)
+        ui.timeScale = .all
     }
 
     /// Select mode's footer replaces the tab bar; the grid clears it as before.
@@ -183,38 +159,32 @@ private struct LibraryTimelineView: View {
 
     @ViewBuilder
     private func content(_ snapshot: TimelineSnapshot) -> some View {
-        switch ui.timeScale {
-        case .all:
-            ZStack {
-                grid(snapshot)
+        if snapshot.items.isEmpty {
+            emptyState(loaded: snapshot.isLoaded)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            switch ui.timeScale {
+            case .all:
+                grid(snapshot).ignoresSafeArea()
+            case .months, .years:
+                TimeScaleView(
+                    scale: ui.timeScale,
+                    groups: timeGroups.groups(for: snapshot, scale: ui.timeScale),
+                    pipeline: session.pipeline,
+                    ui: ui,
+                    topInset: headerBottom + 6,
+                    bottomInset: bottomPadding
+                )
                 .ignoresSafeArea()
-                .opacity(snapshot.items.isEmpty ? 0 : 1)
-                if snapshot.items.isEmpty { emptyState(loaded: snapshot.isLoaded) }
+                .background(Color(.systemBackground))
             }
-        case .months, .years:
-            TimeScaleView(
-                scale: ui.timeScale,
-                groups: timeGroups.groups(for: snapshot, scale: ui.timeScale),
-                pipeline: session.pipeline,
-                ui: ui,
-                topInset: headerBottom + 6,
-                bottomInset: bottomPadding
-            )
-            .ignoresSafeArea()
-            .background(Color(.systemBackground))
         }
     }
 
     private func grid(_ snapshot: TimelineSnapshot) -> PhotoGridView {
-        var grid = PhotoGridView(snapshot: snapshot, session: session, columns: $columns, ui: ui)
-        grid.insets = UIEdgeInsets(top: headerBottom + 6, left: 0, bottom: bottomPadding, right: 0)
-        grid.randomTarget = randomTarget
-        if serverGrid {
-            grid.onBrowseEdges = { older, newer, version in
-                browseEdges(older: older, newer: newer, version: version)
-            }
-        }
-        return grid
+        PhotoGridView(snapshot: snapshot, session: session, columns: $columns, ui: ui,
+                      insets: UIEdgeInsets(top: headerBottom + 6, left: 0, bottom: bottomPadding, right: 0),
+                      randomTarget: randomTarget)
     }
 
     @ViewBuilder
@@ -225,7 +195,7 @@ private struct LibraryTimelineView: View {
             } description: {
                 Text(loadError)
             } actions: {
-                Button("Try Again") { browse(.initial) }
+                Button("Try Again") { self.loadError = nil }
             }
         } else if serverGrid && !loaded {
             if case .unreachable(let reasons) = model.connection {
@@ -363,7 +333,6 @@ struct PhotoGridView: UIViewControllerRepresentable {
     var ui: LibraryUIState?
     var insets: UIEdgeInsets = .zero
     var randomTarget: LibraryRandomTarget? = nil
-    var onBrowseEdges: ((Bool, Bool, Int) -> Void)? = nil
     /// The Library's own grid: reports scrolling to the chrome and takes its commands
     /// (zoom, share, scroll). False for secondary grids such as Show Selected.
     var isPrimary = true
@@ -381,8 +350,9 @@ struct PhotoGridView: UIViewControllerRepresentable {
     @AppStorage(PhotosSettings.showTileStatus) private var showsStatus = true
 
     func makeUIViewController(context: Context) -> PhotoGridViewController {
-        let controller = PhotoGridViewController(pipeline: session.pipeline, columns: columns)
+        let controller = PhotoGridViewController(pipeline: session.pipeline, columns: columns, hasLibraryHeader: isPrimary && ui != nil)
         controller.phoneImages = session.phoneImages
+        controller.preventsTabReselectScrollToTop = isPrimary
         controller.showsStatus = showsStatus && mode == .library
         controller.caption = caption
         controller.onColumnsChanged = { newValue in columns = newValue }
@@ -425,7 +395,6 @@ struct PhotoGridView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: PhotoGridViewController, context: Context) {
-        controller.onBrowseEdges = onBrowseEdges
         controller.setRandomTarget(isPrimary ? randomTarget : nil,
                                    allowed: randomTarget?.version == snapshot.version && ui?.isSelecting == false && ui?.scrollTarget == nil)
         controller.apply(items: snapshot.items, version: snapshot.version)
@@ -459,10 +428,11 @@ struct PhotoGridView: UIViewControllerRepresentable {
                 ui.scrollTarget = nil
             }
         }
-        if isPrimary, ui.scrollToBottomRequested {
+        if isPrimary, ui.scrollCommand == .bottom {
             DispatchQueue.main.async {
+                guard ui.scrollCommand == .bottom else { return }
                 controller.scrollToBottom()
-                ui.scrollToBottomRequested = false
+                ui.scrollCommand = nil
             }
         }
     }

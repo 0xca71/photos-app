@@ -25,15 +25,6 @@ final class PhotoGridViewController: UIViewController {
     /// user is touching or moving the grid, whether it's at the newest photos, and
     /// whether the user scrolled (which morphs the bottom bar).
     var onScrollInfo: ((_ range: ClosedRange<Date>?, _ interacting: Bool, _ atBottom: Bool, _ userScrolled: Bool) -> Void)?
-    /// Oldest/newest visible edges and the version of the window being browsed.
-    var onBrowseEdges: ((_ older: Bool, _ newer: Bool, _ version: Int) -> Void)? {
-        didSet {
-            if oldValue == nil, onBrowseEdges != nil {
-                reportedBrowseEdges = (false, false)
-                viewIfLoaded?.setNeedsLayout()
-            }
-        }
-    }
     /// Space under the overlaid header and above the tab bar (or select footer).
     var contentInsets = UIEdgeInsets.zero {
         didSet { if contentInsets != oldValue { updateViewport { applyInsets() } } }
@@ -41,6 +32,12 @@ final class PhotoGridViewController: UIViewController {
     /// Keeps the visible tile anchored when a server-backed grid appends a batch.
     /// Regular collections retain the historical behavior of staying at the newest end.
     var preservesPositionWhenAppending = false
+    var preventsTabReselectScrollToTop = false {
+        didSet {
+            guard isViewLoaded else { return }
+            collectionView.scrollsToTop = !preventsTabReselectScrollToTop
+        }
+    }
     /// View Options › Aspect Ratio Grid: whole photos in their tiles instead of square crops.
     var aspectRatioGrid = false {
         didSet { if aspectRatioGrid != oldValue { reconfigureVisibleCells() } }
@@ -74,6 +71,7 @@ final class PhotoGridViewController: UIViewController {
     var makeShare: ((_ items: [TimelineItem], _ index: Int, _ selection: [String], _ origin: (frame: CGRect, image: UIImage?)?, _ placeholder: @escaping (TimelineItem) -> UIImage?) -> UIViewController?)?
 
     private let pipeline: RemoteImagePipeline
+    private let hasLibraryHeader: Bool
     private var items: [TimelineItem] = []
     private var version = -1
     private(set) var columns: Int
@@ -83,7 +81,6 @@ final class PhotoGridViewController: UIViewController {
     private let scrubber = ScrubberView()
     private var lastReport: (range: ClosedRange<Date>?, interacting: Bool, atBottom: Bool)?
     private var userScrollReported = false
-    private var reportedBrowseEdges = (older: false, newer: false)
     private var changingViewport = false
     private var pendingRandomTarget: LibraryRandomTarget?
     private var latestRandomSequence: Int?
@@ -131,7 +128,8 @@ final class PhotoGridViewController: UIViewController {
     private let levelHaptics = UISelectionFeedbackGenerator()
     private let limitHaptics = UIImpactFeedbackGenerator(style: .light)
 
-    init(pipeline: RemoteImagePipeline, columns: Int) {
+    init(pipeline: RemoteImagePipeline, columns: Int, hasLibraryHeader: Bool) {
+        self.hasLibraryHeader = hasLibraryHeader
         self.pipeline = pipeline
         self.columns = GridLevels.columns.contains(columns) ? columns : 5
         super.init(nibName: nil, bundle: nil)
@@ -150,8 +148,12 @@ final class PhotoGridViewController: UIViewController {
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.backgroundColor = .systemBackground
         collectionView.showsVerticalScrollIndicator = false
+        collectionView.scrollsToTop = !preventsTabReselectScrollToTop
         collectionView.alwaysBounceVertical = true
         collectionView.contentInsetAdjustmentBehavior = .never
+        if #available(iOS 26.0, *), hasLibraryHeader {
+            collectionView.topEdgeEffect.isHidden = true
+        }
         collectionView.allowsMultipleSelection = false
         collectionView.register(PhotoGridCell.self, forCellWithReuseIdentifier: PhotoGridCell.reuseIdentifier)
         collectionView.dataSource = self
@@ -188,7 +190,7 @@ final class PhotoGridViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         registerWithTabBar()
-        if pendingRandomTarget != nil || onBrowseEdges != nil { view.setNeedsLayout() }
+        if pendingRandomTarget != nil { view.setNeedsLayout() }
     }
 
     /// iOS 26's tab bar shrinks while the tab's main scroll view scrolls (and fades its
@@ -344,13 +346,9 @@ final class PhotoGridViewController: UIViewController {
         changingViewport = true
         defer {
             changingViewport = false
-            if pendingRandomTarget != nil || onBrowseEdges != nil { view.setNeedsLayout() }
+            if pendingRandomTarget != nil { view.setNeedsLayout() }
         }
-        reportedBrowseEdges = (false, false)
         let wasAtBottom = isNearBottom
-        // An appended page extends the loaded window, not the actual end of the Library.
-        // Keep the previous tiles in view rather than skipping over the entire new page.
-        let extendingWindow = onBrowseEdges != nil && !items.isEmpty && newItems.count > items.count
         let anchor = items.isEmpty ? nil : captureAnchor()
         if !didInitialScroll, onScrollInfo != nil { LaunchTiming.mark("apply") }
         items = newItems
@@ -359,7 +357,7 @@ final class PhotoGridViewController: UIViewController {
         collectionView.layoutIfNeeded()
         if !didInitialScroll, onScrollInfo != nil { LaunchTiming.mark("laidOut") }
 
-        if !didInitialScroll || (wasAtBottom && !extendingWindow && !preservesPositionWhenAppending) {
+        if !didInitialScroll || (wasAtBottom && !preservesPositionWhenAppending) {
             if !items.isEmpty, collectionView.bounds.height > 0 {
                 didInitialScroll = true
                 scrollToBottom()
@@ -434,30 +432,14 @@ final class PhotoGridViewController: UIViewController {
         return Formatting.monthYear(items[index].date)
     }
 
-    private func reportBrowseEdges(visible: Range<Int>, browsing: Bool) {
-        guard let onBrowseEdges, !changingViewport, !isZooming, !isSelecting, didInitialScroll,
-              view.window != nil, !visible.isEmpty, gridLayout.metrics.itemCount == items.count,
-              gridLayout.metrics.width == collectionView.bounds.width else { return }
-        let visibleHeight = collectionView.bounds.height - contentInsets.top - contentInsets.bottom
-        guard visibleHeight > 0 else { return }
-        let short = collectionView.contentSize.height <= visibleHeight
-        guard browsing || short else { return }
-        let margin = 2 * columns
-        let edges = (older: short || visible.lowerBound < margin, newer: !short && items.count - visible.upperBound < margin)
-        guard edges != reportedBrowseEdges else { return }
-        reportedBrowseEdges = edges
-        if edges.older || edges.newer { onBrowseEdges(edges.older, edges.newer, version) }
-    }
-
     /// Tells the Library header what's on screen (only when something changed).
-    private func reportScroll(userScrolled: Bool = false, browsing: Bool = false) {
+    private func reportScroll(userScrolled: Bool = false) {
         guard isViewLoaded, collectionView.bounds.height > 0 else { return }
         let offset = collectionView.contentOffset.y
         let visible = gridLayout.metrics.indexRange(
             minY: offset + contentInsets.top,
             maxY: offset + collectionView.bounds.height - contentInsets.bottom
         ).clamped(to: 0..<items.count)
-        reportBrowseEdges(visible: visible, browsing: browsing)
         var range: ClosedRange<Date>?
         if !visible.isEmpty {
             // Added order need not be capture-date order, even within a single row.
@@ -912,7 +894,6 @@ extension PhotoGridViewController: UICollectionViewDataSource, UICollectionViewD
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         userScrollReported = false
-        reportedBrowseEdges = (false, false)
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
@@ -929,7 +910,7 @@ extension PhotoGridViewController: UICollectionViewDataSource, UICollectionViewD
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         let browsing = scrollView.isDragging || scrollView.isDecelerating || scrubber.isDragging
-        reportScroll(userScrolled: scrollView.isDragging, browsing: browsing)
+        reportScroll(userScrolled: scrollView.isDragging)
         guard browsing else { return }
         scrubber.scrollPositionChanged(fraction: scrollFraction)
     }

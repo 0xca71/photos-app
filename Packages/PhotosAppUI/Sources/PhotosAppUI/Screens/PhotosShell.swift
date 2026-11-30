@@ -41,8 +41,20 @@ struct PhotosShell: View {
 
     // MARK: Tabs
 
+    private var tabSelection: Binding<AppSection> {
+        Binding(
+            get: { ui.section },
+            set: { section in
+                if section == .library {
+                    ui.scrollCommand = .bottom
+                }
+                ui.section = section
+            }
+        )
+    }
+
     private func tabs(_ session: LibrarySession) -> some View {
-        TabView(selection: $ui.section) {
+        TabView(selection: tabSelection) {
             Tab("Library", systemImage: "photo.on.rectangle.angled", value: AppSection.library) {
                 LibraryScreen(model: model, session: session, ui: ui)
                     .id(ObjectIdentifier(session))
