@@ -4,6 +4,7 @@ import CoreImage
 import Core
 import Foundation
 import Photos
+import Persistence
 import UniformTypeIdentifiers
 
 /// Saves edits without losing quality or metadata:
@@ -80,7 +81,7 @@ enum EditSaver {
             let request = PHAssetCreationRequest.forAsset()
             request.creationDate = createdAt
             request.addResource(with: .photo, fileURL: fileURL, options: nil)
-            localID = request.placeholderForCreatedAsset.localIdentifier
+            localID = request.placeholderForCreatedAsset?.localIdentifier
         }
         guard let localID else { throw saveError() }
         return localID
