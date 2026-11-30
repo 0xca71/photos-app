@@ -131,6 +131,9 @@ Local Swift packages, all in Swift 6 language mode (strict concurrency), assembl
 ## 7. Testing
 
 - `Scripts/test.sh` runs the unit tests of every package that builds on macOS (Swift Testing).
+- Library navigation (iPhone): open **All** with more than one screen of photos. Tap the status-bar
+  clock and check that the oldest row is visible. Tap the selected Library tab and check that the
+  newest row stays visible. Repeat the tab tap while the scroll to the oldest row is still animating.
 - On-device self-tests are launch arguments; they print to the console and save snapshots in
   `Library/Caches/selftest`:
   `-VerifyChecksums`, `-BackupSelfTest`, `-ConnectivitySelfTest`, `-LaunchTiming`, `-ScrollSelfTest`,
