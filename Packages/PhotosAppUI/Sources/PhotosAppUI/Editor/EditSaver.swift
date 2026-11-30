@@ -212,7 +212,7 @@ enum EditSaver {
         } else {
             connection = nil
         }
-        let expectedVersion: Date?
+        let expectedVersion: String?
         if let connection {
             expectedVersion = try await connection.assetVersion(assetID: item.id)
         } else {

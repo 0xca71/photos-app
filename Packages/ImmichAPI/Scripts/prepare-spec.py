@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Derive the generator input from Immich's OpenAPI spec (docs/DESIGN.md, D1).
 
-The spec in api/ is never modified. This writes a patched copy next to the
-generator config with one change: POST /sync/stream declares its JSON Lines
-body, so the generated client exposes it as a streaming HTTPBody.
+The checked-in spec is unchanged. The generator input exposes /sync/stream's
+JSON Lines body as a stream and keeps AssetResponseDto.updatedAt as a string
+so edit saves can return the exact server version.
 
 Usage: prepare-spec.py <input-spec> <output-spec>
 """
@@ -24,6 +24,7 @@ def patch(spec: dict) -> dict:
     response["content"] = {
         SYNC_STREAM_CONTENT_TYPE: {"schema": {"type": "string", "format": "binary"}}
     }
+    del spec["components"]["schemas"]["AssetResponseDto"]["properties"]["updatedAt"]["format"]
     return spec
 
 

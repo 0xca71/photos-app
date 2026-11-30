@@ -913,7 +913,7 @@ extension Components {
             /// The UTC timestamp when the asset record was last updated in the database. This is automatically maintained by the database and reflects when any field in the asset was last modified.
             ///
             /// - Remark: Generated from `#/components/schemas/AssetResponseDto/updatedAt`.
-            public var updatedAt: Foundation.Date
+            public var updatedAt: Swift.String
             /// - Remark: Generated from `#/components/schemas/AssetResponseDto/visibility`.
             public var visibility: Components.Schemas.AssetVisibility
             /// Asset width
@@ -985,7 +985,7 @@ extension Components {
                 tags: [Components.Schemas.TagResponseDto]? = nil,
                 thumbhash: Swift.String? = nil,
                 _type: Components.Schemas.AssetTypeEnum,
-                updatedAt: Foundation.Date,
+                updatedAt: Swift.String,
                 visibility: Components.Schemas.AssetVisibility,
                 width: Swift.Int? = nil
             ) {

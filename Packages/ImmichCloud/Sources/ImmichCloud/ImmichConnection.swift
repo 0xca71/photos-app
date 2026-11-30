@@ -88,7 +88,7 @@ struct ImmichConnection: CloudConnection {
         fileName: String,
         assetID: String,
         mode: CloudEditSaveMode,
-        expectedVersion: Date,
+        expectedVersion: String,
         idempotencyKey: String
     ) async throws -> CloudEditSaveOperation {
         let result = try await client.saveRenderedEdit(
@@ -121,7 +121,7 @@ struct ImmichConnection: CloudConnection {
         )
     }
 
-    func assetVersion(assetID: String) async throws -> Date {
+    func assetVersion(assetID: String) async throws -> String {
         switch try await client.getAssetInfo(path: .init(id: assetID)) {
         case .ok(let response):
             return try response.body.json.updatedAt

@@ -64,11 +64,11 @@ public protocol CloudConnection: Sendable {
         fileName: String,
         assetID: String,
         mode: CloudEditSaveMode,
-        expectedVersion: Date,
+        expectedVersion: String,
         idempotencyKey: String
     ) async throws -> CloudEditSaveOperation
-    /// The server record version used by the optimistic edit-save check.
-    func assetVersion(assetID: String) async throws -> Date
+    /// Opaque server version; pass it unchanged to saveRenderedEdit.
+    func assetVersion(assetID: String) async throws -> String
     func renderedEditOperation(assetID: String, operationID: String) async throws -> CloudEditSaveOperation
 
     // MARK: Albums, memories, search, sharing
@@ -141,7 +141,7 @@ public extension CloudConnection {
         fileName: String,
         assetID: String,
         mode: CloudEditSaveMode,
-        expectedVersion: Date,
+        expectedVersion: String,
         idempotencyKey: String
     ) async throws -> CloudEditSaveOperation {
         throw CloudError(kind: .decoding, message: "This Cloud provider does not support rendered image saves.")
@@ -151,7 +151,7 @@ public extension CloudConnection {
         throw CloudError(kind: .decoding, message: "This Cloud provider does not support rendered image saves.")
     }
 
-    func assetVersion(assetID: String) async throws -> Date {
+    func assetVersion(assetID: String) async throws -> String {
         throw CloudError(kind: .decoding, message: "This Cloud provider does not expose asset versions.")
     }
 }

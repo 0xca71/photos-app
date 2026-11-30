@@ -17,15 +17,14 @@ extension Client {
         fileName: String,
         assetID: String,
         mode: CloudEditSaveMode,
-        expectedVersion: Date,
+        expectedVersion: String,
         idempotencyKey: String
     ) async throws -> AssetEditSaveResult {
         let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
-        let dates = ImmichDateTranscoder()
         let parts: [Components.Schemas.AssetEditSaveFileCreateDto] = [
             .file(.init(payload: .init(body: HTTPBody(data)), filename: fileName)),
             .mode(.init(payload: .init(body: HTTPBody(mode.rawValue)))),
-            .expectedVersion(.init(payload: .init(body: HTTPBody(try dates.encode(expectedVersion))))),
+            .expectedVersion(.init(payload: .init(body: HTTPBody(expectedVersion)))),
             .idempotencyKey(.init(payload: .init(body: HTTPBody(idempotencyKey)))),
         ]
 
