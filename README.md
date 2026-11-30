@@ -60,6 +60,7 @@ Photos and personal details are blurred.
 - Grid: pinch between 1, 3, 5, 15 and 30 columns; Years / Months / All; scrubber; drag-to-select with auto-scroll.
 - The full Library title stays on the left as photos scroll behind it. Use the buttons on the right to filter the grid or enter Select mode. The filter menu includes Added or Captured, Favourites, Edited, Shared with You, Captured by Me, Not in an Album, media types, and aspect-ratio grid.
 - Library opens from the last saved timeline or the phone's database. Server changes sync in the background; browsing an already-synced Gallery library doesn't require a new network index.
+- **Random Jump** in the Library filter menu highlights an item from the current filtered timeline without opening it. The draw runs only on tap and works offline: it includes phone-only and already-synced Gallery items, not assets still waiting to sync. Thumbnails load as they do during ordinary scrolling.
 
 **Viewer**
 - Zoom transition, paging, pinch and double-tap zoom, swipe down to close, inline info panel with map.

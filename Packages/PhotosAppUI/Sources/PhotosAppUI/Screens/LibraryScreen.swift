@@ -15,6 +15,8 @@ struct LibraryScreen: View {
     /// The bottom safe area: the tab bar (and its accessory), or just the home indicator.
     @State private var safeBottom: CGFloat = 0
     @State private var timeGroups = TimeGroupCache()
+    @State private var previousJumpID: String?
+
     var body: some View {
         NavigationStack { library }
     }
@@ -32,6 +34,7 @@ struct LibraryScreen: View {
                 ui: ui,
                 itemCount: snapshot.items.count,
                 syncPaused: model.isSyncPaused,
+                randomJump: { randomJump(in: snapshot.items) },
                 selectionMenu: { SelectionMenu(model: model, session: session, ui: ui, items: snapshot.items) }
             )
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -47,6 +50,15 @@ struct LibraryScreen: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { safeBottom = $0 }
+    }
+
+    private func randomJump(in items: [TimelineItem]) {
+        guard !ui.isSelecting, ui.section == .library,
+              let jump = LibraryJump(in: items, avoiding: previousJumpID) else { return }
+        previousJumpID = jump.assetID
+        ui.scrollTarget = nil
+        ui.scrollCommand = .reveal(jump)
+        ui.timeScale = .all
     }
 
     /// Select mode's footer replaces the tab bar; the grid clears it as before.
@@ -298,11 +310,18 @@ struct PhotoGridView: UIViewControllerRepresentable {
                 ui.scrollTarget = nil
             }
         }
-        if isPrimary, ui.scrollCommand == .bottom {
+        if isPrimary, let command = ui.scrollCommand {
             DispatchQueue.main.async {
-                guard ui.scrollCommand == .bottom else { return }
-                controller.scrollToBottom()
+                guard ui.scrollCommand == command else { return }
                 ui.scrollCommand = nil
+                switch command {
+                case .bottom:
+                    controller.jumpAfterLayout = nil
+                    controller.scrollToBottom()
+                case .reveal(let jump):
+                    guard ui.section == .library, ui.timeScale == .all, !ui.isSelecting, ui.scrollTarget == nil else { return }
+                    controller.jumpAfterLayout = jump
+                }
             }
         }
     }

@@ -7,6 +7,7 @@ struct LibraryHeader: View {
     let itemCount: Int
     /// The server can't be reached (shown like iCloud's "Syncing Paused").
     let syncPaused: Bool
+    let randomJump: () -> Void
     let selectionMenu: () -> SelectionMenu
     @State private var showsPausedAlert = false
 
@@ -116,6 +117,12 @@ struct LibraryHeader: View {
 
     private var filterMenu: some View {
         Menu {
+            if !ui.isSelecting {
+                Section {
+                    Button("Random Jump", systemImage: "shuffle", action: randomJump)
+                        .disabled(itemCount == 0)
+                }
+            }
             LibraryFilterMenuContent(ui: ui)
         } label: {
             Image(systemName: ui.isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")

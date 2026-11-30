@@ -39,6 +39,27 @@ enum AppSection: Hashable, Sendable {
     case search
 }
 
+/// A position in the displayed, filtered timeline. The ID survives sync reordering the rows.
+struct LibraryJump: Equatable {
+    let index: Int
+    let assetID: String
+
+    init?(in items: [TimelineItem], avoiding previousID: String?) {
+        guard var index = items.indices.randomElement() else { return nil }
+        if items.count > 1, items[index].id == previousID {
+            let other = Int.random(in: 0..<(items.count - 1))
+            index = other < index ? other : other + 1
+        }
+        self.index = index
+        assetID = items[index].id
+    }
+
+    func resolve(in items: [TimelineItem]) -> Int? {
+        if items.indices.contains(index), items[index].id == assetID { return index }
+        return items.firstIndex { $0.id == assetID }
+    }
+}
+
 /// State shared by the Library's SwiftUI chrome (header, bottom bar, menus) and the
 /// UIKit grid. The grid reports scrolling; the chrome reflects it.
 @MainActor
@@ -78,7 +99,7 @@ final class LibraryUIState {
     var scrollCommand: ScrollCommand?
 
     enum ZoomCommand: Equatable { case zoomIn, zoomOut }
-    enum ScrollCommand: Equatable { case bottom }
+    enum ScrollCommand: Equatable { case bottom, reveal(LibraryJump) }
 
     // MARK: Scrolling reports
 

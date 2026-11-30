@@ -108,6 +108,15 @@ final class PhotoGridCell: UICollectionViewCell {
         imageView.image = nil
     }
 
+    func flashForJump() {
+        let flash = CAKeyframeAnimation(keyPath: "borderWidth")
+        flash.values = [3, 3, 0]
+        flash.keyTimes = [0, 0.65, 1]
+        flash.duration = 1.2
+        contentView.layer.borderColor = UIColor.systemYellow.cgColor
+        contentView.layer.add(flash, forKey: "jumpHighlight")
+    }
+
     /// Aspect Ratio Grid (whole photo, letterboxed) and the select-mode check.
     func setDisplay(aspectFit: Bool, selectable: Bool, selected: Bool) {
         if aspectFit != isAspectFit {
@@ -135,6 +144,7 @@ final class PhotoGridCell: UICollectionViewCell {
         loading: Loading
     ) {
         if assetID != item.id {
+            contentView.layer.removeAnimation(forKey: "jumpHighlight")
             loadTask?.cancel()
             loadTask = nil
             previewTask?.cancel()

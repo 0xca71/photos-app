@@ -25,6 +25,10 @@ final class PhotoGridViewController: UIViewController {
     /// user is touching or moving the grid, whether it's at the newest photos, and
     /// whether the user scrolled (which morphs the bottom bar).
     var onScrollInfo: ((_ range: ClosedRange<Date>?, _ interacting: Bool, _ atBottom: Bool, _ userScrolled: Bool) -> Void)?
+    /// Years/Months can create the grid on the same tap. Land after its initial scroll to the newest item.
+    var jumpAfterLayout: LibraryJump? {
+        didSet { if jumpAfterLayout != nil { viewIfLoaded?.setNeedsLayout() } }
+    }
     /// Space under the overlaid header and above the tab bar (or select footer).
     var contentInsets = UIEdgeInsets.zero {
         didSet { if contentInsets != oldValue { applyInsets() } }
@@ -186,6 +190,7 @@ final class PhotoGridViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         registerWithTabBar()
+        if jumpAfterLayout != nil { view.setNeedsLayout() }
     }
 
     /// iOS 26's tab bar shrinks while the tab's main scroll view scrolls (and fades its
@@ -292,6 +297,7 @@ final class PhotoGridViewController: UIViewController {
                 }
             }
         }
+        revealPendingJump()
         reportScroll()
     }
 
@@ -461,8 +467,31 @@ final class PhotoGridViewController: UIViewController {
         loadVisibleTilesIfIdle()
     }
 
+    private func revealPendingJump() {
+        guard let jump = jumpAfterLayout, !isZooming, view.window != nil else { return }
+        guard !isSelecting, !items.isEmpty else { jumpAfterLayout = nil; return }
+        let insets = collectionView.adjustedContentInset
+        let visibleHeight = collectionView.bounds.height - insets.top - insets.bottom
+        guard didInitialScroll, visibleHeight > 0, collectionView.bounds.width > 0 else { return }
+
+        jumpAfterLayout = nil
+        guard let index = jump.resolve(in: items) else { return }
+        collectionView.layoutIfNeeded()
+        let frame = gridLayout.frame(forItemAt: index)
+        let offset = gridLayout.clampedOffset(placing: CGPoint(x: frame.midX, y: frame.midY),
+                                              atViewY: insets.top + visibleHeight / 2, in: collectionView)
+        collectionView.setContentOffset(offset, animated: false)
+        collectionView.layoutIfNeeded()
+        let path = IndexPath(item: index, section: 0)
+        if let cell = collectionView.cellForItem(at: path) as? PhotoGridCell, cell.assetID == jump.assetID {
+            cell.flashForJump()
+            if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .layoutChanged, argument: cell) }
+        }
+    }
+
     /// Years/Months › a month: shows the first photo on or after `date` near the top.
     func scroll(to date: Date) {
+        jumpAfterLayout = nil
         guard !items.isEmpty else { return }
         let index = items.firstIndex { $0.date >= date } ?? items.count - 1
         let frame = gridLayout.frame(forItemAt: index)
@@ -639,6 +668,7 @@ final class PhotoGridViewController: UIViewController {
             deferredItems = nil
             apply(items: deferred.items, version: deferred.version)
         }
+        if jumpAfterLayout != nil { view.setNeedsLayout() }
         reportScroll()
         loadVisibleTilesIfIdle()
     }
