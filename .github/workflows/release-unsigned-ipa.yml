@@ -1,0 +1,115 @@
+name: Release unsigned IPA
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to create, for example v0.8.6"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-unsigned-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: Build and release unsigned IPA
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+      ALTSTORE_DISPATCH_TOKEN: ${{ secrets.ALTSTORE_DISPATCH_TOKEN }}
+
+    steps:
+      - name: Check out selected ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Show tool versions
+        run: |
+          xcodebuild -version
+          xcodegen --version
+
+      - name: Fetch depth model
+        run: Scripts/fetch-depth-model.sh
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned app
+        run: |
+          xcodebuild \
+            -project Photos.xcodeproj \
+            -scheme Photos \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            build
+
+      - name: Package IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          app_path="build/DerivedData/Build/Products/Release-iphoneos/Photos.app"
+          test -d "$app_path"
+
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R "$app_path" build/Payload/Photos.app
+
+          (cd build && zip -qry Photos.ipa Payload)
+          test -s build/Photos.ipa
+          unzip -l build/Photos.ipa | sed -n '1,20p'
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" build/Photos.ipa --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$RELEASE_TAG" build/Photos.ipa \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Photos $RELEASE_TAG" \
+              --generate-notes
+          fi
+
+      - name: Notify AltStore source
+        if: ${{ env.ALTSTORE_DISPATCH_TOKEN != '' }}
+        env:
+          GH_TOKEN: ${{ env.ALTSTORE_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > "$RUNNER_TEMP/altstore-dispatch.json"
+          import json
+          import os
+
+          print(json.dumps({
+              "event_type": "app-released",
+              "client_payload": {
+                  "repository": os.environ["GITHUB_REPOSITORY"],
+                  "tag": os.environ["RELEASE_TAG"],
+                  "sha": os.environ["GITHUB_SHA"],
+              },
+          }))
+          PY
+          gh api --method POST repos/0xca71/altstore/dispatches \
+            --input "$RUNNER_TEMP/altstore-dispatch.json"

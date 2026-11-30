@@ -155,7 +155,7 @@ Photos and personal details are blurred.
 
 ### Option A: download a release (no Xcode needed)
 
-1. Download **`Photos.ipa`** from [Releases](https://github.com/arrnav/photos-app/releases/latest).
+1. Download **`Photos.ipa`** from [Releases](https://github.com/0xca71/photos-app/releases/latest), or add the [0xca71 Apps AltStore source](https://0xca71.github.io/altstore/source.json) in AltStore Classic.
 2. Install it with [Sideloadly](https://sideloadly.io) (Windows or macOS) or [AltStore](https://altstore.io):
    connect the iPhone, drop in the `.ipa`, and sign in with your own developer account (a free one works).
 3. On the iPhone:
