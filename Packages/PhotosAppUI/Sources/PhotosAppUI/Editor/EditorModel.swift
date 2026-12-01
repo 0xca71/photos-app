@@ -51,6 +51,9 @@ final class EditorModel {
     private(set) var isSaving = false
     private(set) var isLoading = true
     var errorMessage: String?
+    /// The exact server timestamp observed when this editor was opened. It must be sent back
+    /// unchanged so a concurrent remote edit is rejected instead of being overwritten.
+    private(set) var remoteVersion: String?
 
     // Video
     let player = AVPlayer()
@@ -86,6 +89,9 @@ final class EditorModel {
 
     func load() async {
         defer { isLoading = false }
+        if item.isRemote && canChoosePhotoSaveMode {
+            remoteVersion = try? await session.connected().assetVersion(assetID: item.id)
+        }
         if let localID = item.localID {
             if let stored = await EditSaver.storedState(localID: localID) {
                 original = stored
@@ -284,9 +290,13 @@ final class EditorModel {
         return shown
     }
 
+    var canChoosePhotoSaveMode: Bool {
+        !item.isVideo && !item.isLivePhoto
+    }
+
     // MARK: Saving
 
-    func save() async -> Bool {
+    func save(mode: CloudEditSaveMode? = nil) async -> Bool {
         isSaving = true
         defer { isSaving = false }
         do {
@@ -297,7 +307,15 @@ final class EditorModel {
                 Log.ui.info("Reverted \(self.item.id, privacy: .public) to its original")
                 return true
             }
-            if let localID = item.localID {
+            if let mode, canChoosePhotoSaveMode {
+                try await EditSaver.savePhotoEdit(
+                    item: item,
+                    state: state,
+                    mode: mode,
+                    expectedVersion: remoteVersion,
+                    session: session
+                )
+            } else if let localID = item.localID {
                 try await EditSaver.savePhone(localID: localID, state: state)
             } else {
                 let details = session.detailsNow(for: item.id)

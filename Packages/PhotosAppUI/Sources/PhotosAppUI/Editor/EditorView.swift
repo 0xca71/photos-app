@@ -1,4 +1,5 @@
 import AVKit
+import CloudCore
 import SwiftUI
 
 /// The Edit screen: Cancel / Done; a row with the tool's own buttons,
@@ -54,19 +55,43 @@ struct EditorView: View {
             .padding(.horizontal, 18).frame(height: 38)
             .glassSurface(Capsule())
             Spacer()
-            Button {
-                Task { if await model.save() { onFinish(true) } }
+            saveButton
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+    }
+
+    @ViewBuilder
+    private var saveButton: some View {
+        if model.canChoosePhotoSaveMode {
+            Menu {
+                Button("Overwrite Original") { save(.overwrite) }
+                Button("Save as New") { save(.copy) }
             } label: {
-                if model.isSaving { ProgressView().frame(width: 52) } else { Text("Done") }
+                doneLabel
             }
             .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(model.hasChanges ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(.tertiary))
             .padding(.horizontal, 18).frame(height: 38)
             .glassSurface(Capsule())
             .disabled(!model.hasChanges || model.isSaving)
+        } else {
+            Button { save(nil) } label: { doneLabel }
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(model.hasChanges ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(.tertiary))
+                .padding(.horizontal, 18).frame(height: 38)
+                .glassSurface(Capsule())
+                .disabled(!model.hasChanges || model.isSaving)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
+    }
+
+    @ViewBuilder
+    private var doneLabel: some View {
+        if model.isSaving { ProgressView().frame(width: 52) } else { Text("Done") }
+    }
+
+    private func save(_ mode: CloudEditSaveMode?) {
+        Task { if await model.save(mode: mode) { onFinish(true) } }
     }
 
     private var toolRow: some View {
