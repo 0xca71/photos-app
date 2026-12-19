@@ -7,23 +7,35 @@ import Testing
 
 @Suite struct RenderedEditVersionTests {
     @Test(arguments: [CloudEditSaveMode.copy, .overwrite])
-    func croppingACopyPreservesItsServerVersion(mode: CloudEditSaveMode) async throws {
-        let client = Client(serverURL: URL(string: "https://gallery.test")!, configuration: .init(dateTranscoder: ImmichDateTranscoder()), transport: EditTransport(mode: mode))
-        let response = try await client.getAssetInfo(path: .init(id: "crop"))
-        let asset = try response.ok.body.json
+    func consecutiveCropsPreserveEachServerVersion(mode: CloudEditSaveMode) async throws {
+        let transport = EditTransport(mode: mode)
+        let client = Client(serverURL: URL(string: "https://gallery.test")!, configuration: .init(dateTranscoder: ImmichDateTranscoder()), transport: transport)
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         try Data([1]).write(to: file)
 
-        let result = try await client.saveRenderedEdit(at: file, fileName: "crop.heic", assetID: asset.id, mode: mode, expectedVersion: asset.updatedAt, idempotencyKey: UUID().uuidString)
-        #expect(result.status == .completed)
+        for _ in 0..<2 {
+            let response = try await client.getAssetInfo(path: .init(id: "crop"))
+            let asset = try response.ok.body.json
+            let result = try await client.saveRenderedEdit(
+                at: file,
+                fileName: "crop.heic",
+                assetID: asset.id,
+                mode: mode,
+                expectedVersion: asset.updatedAt,
+                idempotencyKey: UUID().uuidString
+            )
+            #expect(result.status == .completed)
+        }
+        #expect(await transport.saveCount == 2)
     }
 }
 
-private struct EditTransport: ClientTransport {
+private actor EditTransport: ClientTransport {
     let mode: CloudEditSaveMode
     // The previous Date round trip sent .001Z for this timestamp.
-    let version = "2026-11-30T12:00:00.002Z"
+    private var version = "2026-11-30T12:00:00.002Z"
+    private(set) var saveCount = 0
 
     func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
         let json: HTTPFields = [.contentType: "application/json"]
@@ -41,6 +53,8 @@ private struct EditTransport: ClientTransport {
             let parts = try await String(collecting: body, upTo: 8192).components(separatedBy: "\r\n--")
             let versionPart = parts.first { $0.contains(#"name="expectedVersion""#) }
             guard versionPart?.hasSuffix("\r\n\r\n\(version)") == true else { return (.init(status: .conflict), nil) }
+            saveCount += 1
+            version = "2026-11-30T12:00:00.00\(saveCount + 2)Z"
             return (.init(status: .created, headerFields: json), HTTPBody("""
                 {"id":"operation","assetId":"crop","mode":"\(mode.rawValue)","status":"completed"}
                 """))

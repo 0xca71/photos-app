@@ -24,7 +24,7 @@ def patch(spec: dict) -> dict:
     response["content"] = {
         SYNC_STREAM_CONTENT_TYPE: {"schema": {"type": "string", "format": "binary"}}
     }
-    del spec["components"]["schemas"]["AssetResponseDto"]["properties"]["updatedAt"]["format"]
+    spec["components"]["schemas"]["AssetResponseDto"]["properties"]["updatedAt"].pop("format", None)
     return spec
 
 
